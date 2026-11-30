@@ -70,7 +70,10 @@ public class SplashActivity extends Activity {
                                     @Override public void run() {
                                         android.widget.Toast.makeText(SplashActivity.this,
                                                 "自动登录失败：" + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
-                                        startActivity(new Intent(SplashActivity.this, LoginActivity.class));
+                                        Intent li = new Intent(SplashActivity.this, LoginActivity.class);
+                                        li.putExtra("account", acc);
+                                        li.putExtra("password", pwd);
+                                        startActivity(li);
                                         finish();
                                     }
                                 });

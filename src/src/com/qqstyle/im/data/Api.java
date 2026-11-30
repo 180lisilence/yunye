@@ -124,6 +124,36 @@ public final class Api {
         return get("me", token(c)).getJSONObject("user");
     }
 
+    /** 带业务码的异常：界面据此给出中文提示。 */
+    public static final class ApiException extends IOException {
+        public final int code;
+        public final String hint;
+        public ApiException(int code, String hint) {
+            super(code + " " + hint);
+            this.code = code;
+            this.hint = hint;
+        }
+    }
+
+    /** 把各种异常翻译成一句人话。 */
+    public static String friendly(Exception e) {
+        if (e instanceof ApiException) {
+            ApiException ae = (ApiException) e;
+            if (ae.code == 401) return "账号或密码不正确";
+            if (ae.code == 409) return "该账号已被注册，换个账号或直接登录";
+            if (ae.code == 400) return ae.hint != null && ae.hint.length() > 0 ? ae.hint : "账号或密码格式不对";
+            if (ae.code == 403) return "没有权限访问该会话";
+            if (ae.code == 404) return "找不到该用户";
+            if (ae.code >= 500) return "服务器开小差了，请稍后重试";
+            return ae.hint != null && ae.hint.length() > 0 ? ae.hint : "请求失败（HTTP " + ae.code + "）";
+        }
+        String m = e.getMessage() == null ? "" : e.getMessage();
+        if (m.contains("timeout") || m.contains("Timeout") || m.contains("timed out")) return "网络超时，请检查网络后重试";
+        if (m.contains("UnknownHost") || m.contains("Unable to resolve")) return "找不到服务器，请检查网络是否可用";
+        if (m.contains("SSL") || m.contains("Certificate") || m.contains("Handshake")) return "与服务器的安全连接失败，请稍后重试";
+        if (m.contains("connect") || m.contains("Connect") || m.contains("ECONN")) return "连不上服务器，请检查网络后重试";
+        return "网络异常，请稍后重试";
+    }
     /* ---------------- HTTP ---------------- */
 
     private static String enc(String s) {
@@ -138,6 +168,8 @@ public final class Api {
                 JSONObject r = request("POST", BASE[idx] + path, body.toString(), token, 20000);
                 baseIdx = idx;
                 return r;
+            } catch (ApiException e) {
+                throw e;   // 已经拿到服务器响应，不再换通道重试
             } catch (IOException e) {
                 last = e;
             }
@@ -157,6 +189,8 @@ public final class Api {
                 JSONObject r = request("GET", BASE[idx] + path, null, token, timeout);
                 baseIdx = idx;
                 return r;
+            } catch (ApiException e) {
+                throw e;
             } catch (IOException e) {
                 last = e;
             }
@@ -188,7 +222,7 @@ public final class Api {
         if (text.length() == 0) throw new IOException("HTTP " + code);
         JSONObject o = new JSONObject(text);
         if (code >= 400) {
-            throw new IOException("HTTP " + code + " " + o.optString("hint", o.optString("error")));
+            throw new ApiException(code, o.optString("hint", o.optString("error")));
         }
         return o;
     }

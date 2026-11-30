@@ -26,6 +26,7 @@ public class LoginActivity extends Activity {
 
     private EditText account, password;
     private TextView btn;
+    private TextView err;
     private boolean busy = false;
 
     @Override protected void onCreate(Bundle b) {
@@ -73,6 +74,13 @@ public class LoginActivity extends Activity {
             @Override public void onClick(View v) { doLogin(); }
         });
         root.addView(btn, bp);
+
+        err = Ui.text(this, "", 12.5f, 0xFFE05A4F);
+        err.setGravity(Gravity.CENTER);
+        err.setVisibility(View.GONE);
+        LinearLayout.LayoutParams ep = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ep.topMargin = Ui.dp(this, 10);
+        root.addView(err, ep);
 
         TextView reg = Ui.text(this, "注册新账号", 13, Ui.BLUE);
         reg.setGravity(Gravity.CENTER);
@@ -184,8 +192,7 @@ public class LoginActivity extends Activity {
                         @Override public void run() {
                             busy = false;
                             btn.setText("安全登录");
-                            String m = e.getMessage() == null ? "网络不可用" : e.getMessage();
-                            toast(m.contains("401") ? "账号或密码不对" : "登录失败：" + m);
+                            showError(Api.friendly(e));
                         }
                     });
                 }
@@ -228,7 +235,7 @@ public class LoginActivity extends Activity {
                                     });
                                 } catch (final Exception e) {
                                     runOnUiThread(new Runnable() {
-                                        @Override public void run() { toast("注册失败：" + e.getMessage()); }
+                                        @Override public void run() { toast(Api.friendly(e)); }
                                     });
                                 }
                             }
@@ -236,6 +243,13 @@ public class LoginActivity extends Activity {
                     }
                 })
                 .show();
+    }
+
+    private void showError(String msg) {
+        if (err == null) return;
+        err.setText(msg);
+        err.setVisibility(View.VISIBLE);
+        toast(msg);
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
