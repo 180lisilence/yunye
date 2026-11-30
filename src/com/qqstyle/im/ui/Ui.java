@@ -37,6 +37,7 @@ public final class Ui {
     public static int TAB_NORMAL = 0xFF8C8C8C;
     public static int UNREAD = 0xFFF25D5D;
 
+    public static float FONT_SCALE = 1f;
     public static int TITLE_H = 50;
     public static int CONV_ROW_H = 66;
     public static int SETTING_ROW_H = 62;
@@ -73,6 +74,21 @@ public final class Ui {
 
     private Ui() {}
 
+    /** 深色模式调色板：只改底色与文字，品牌蓝保留。 */
+    public static void applyDark() {
+        PAGE_BG = 0xFF111112;
+        CARD_BG = 0xFF1C1C1E;
+        TEXT_MAIN = 0xFFE8E8EA;
+        TEXT_SUB = 0xFF9B9BA0;
+        TEXT_HINT = 0xFF6E6E73;
+        DIVIDER = 0xFF2C2C2E;
+        BUBBLE = 0xFF2C2C2E;
+        CHAT_BG = 0xFF0E0E0F;
+        OTHER_BUBBLE = 0xFF2C2C2E;
+        OTHER_BUBBLE_TEXT = 0xFFE8E8EA;
+        TAB_BG = 0xFF1C1C1E;
+        TAB_NORMAL = 0xFF8E8E93;
+    }
     public static int dp(Context c, float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics());
     }
@@ -93,7 +109,7 @@ public final class Ui {
     public static TextView text(Context c, String s, float sp, int color) {
         TextView t = new TextView(c);
         t.setText(s);
-        t.setTextSize(sp);
+        t.setTextSize(sp * FONT_SCALE);
         t.setTextColor(color);
         t.setIncludeFontPadding(false);
         return t;

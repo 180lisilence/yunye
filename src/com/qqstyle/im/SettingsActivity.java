@@ -1,26 +1,37 @@
 package com.qqstyle.im;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.content.Intent;
-import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import com.qqstyle.im.data.Api;
+import com.qqstyle.im.data.Prefs;
 import com.qqstyle.im.data.Store;
-import com.qqstyle.im.ui.Ui;
-import com.qqstyle.im.ui.Widgets;
 import com.qqstyle.im.ui.ThemeManager;
+import com.qqstyle.im.ui.Ui;
 import com.qqstyle.im.ui.Updater;
+import com.qqstyle.im.ui.Widgets;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 /** 我的 / 设置页。 */
 public class SettingsActivity extends Activity {
+
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private TextView nameView, noView;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -31,21 +42,7 @@ public class SettingsActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.PAGE_BG);
         root.setFitsSystemWindows(true);
-
-        View.OnClickListener todo = new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Toast.makeText(SettingsActivity.this, "功能骨架，接口待接", Toast.LENGTH_SHORT).show();
-            }
-        };
-
         root.addView(Ui.titleBar(this, "设置", true, null));
-
-
-        View.OnClickListener theme = new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivity(new Intent(SettingsActivity.this, ThemeActivity.class));
-            }
-        };
 
         ScrollView sv = new ScrollView(this);
         sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -53,22 +50,22 @@ public class SettingsActivity extends Activity {
         list.setOrientation(LinearLayout.VERTICAL);
         sv.addView(list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // 个人信息卡
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setBackgroundColor(Ui.CARD_BG);
         card.setPadding(Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18));
-        card.addView(new Ui.Avatar(this, "我", 0xFF3B7BFF, Ui.dp(this, 58)));
+        card.addView(new Ui.Avatar(this, Api.nickname(this), 0xFF3B7BFF, Ui.dp(this, 58)));
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams mp = Ui.lpw(1);
         mp.leftMargin = Ui.dp(this, 14);
-        mid.addView(Ui.boldText(this, "云烨用户", 18, Ui.TEXT_MAIN));
-        TextView no = Ui.text(this, "云烨号：100086  等级 LV.8", 12.5f, Ui.TEXT_SUB);
+        nameView = Ui.boldText(this, Api.nickname(this), 18, Ui.TEXT_MAIN);
+        mid.addView(nameView);
+        noView = Ui.text(this, "云烨号：" + Api.account(this), 12.5f, Ui.TEXT_SUB);
         LinearLayout.LayoutParams np = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         np.topMargin = Ui.dp(this, 5);
-        mid.addView(no, np);
+        mid.addView(noView, np);
         card.addView(mid, mp);
         card.addView(Ui.text(this, "›", 20, Ui.TEXT_HINT));
         card.setOnClickListener(new View.OnClickListener() {
@@ -80,27 +77,56 @@ public class SettingsActivity extends Activity {
         list.addView(Ui.space(this, 8));
 
         list.addView(Widgets.section(this, "账号"));
-        list.addView(Widgets.settingRow(this, Ui.Ico.LOCK, 0xFF12B7F5, "账号与安全", null, todo));
+        list.addView(Widgets.settingRow(this, Ui.Ico.LOCK, 0xFF12B7F5, "修改密码 / 昵称", "个人资料", new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(SettingsActivity.this, ProfileActivity.class)); }
+        }));
         list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.QR, 0xFF36C5A0, "登录设备管理", "2 台", todo));
-        list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.SETTINGS, 0xFF6C7BFF, "我的收藏", null, todo));
+        list.addView(Widgets.settingRow(this, Ui.Ico.QR, 0xFF36C5A0, "登录设备管理", "查看在线设备", new View.OnClickListener() {
+            @Override public void onClick(View v) { showSessions(); }
+        }));
         list.addView(Ui.space(this, 8));
 
         list.addView(Widgets.section(this, "通用"));
-        list.addView(Widgets.settingRow(this, Ui.Ico.BELL, 0xFFFF9F43, "消息通知", null, todo));
+        list.addView(Widgets.settingRow(this, Ui.Ico.BELL, 0xFFFF9F43,
+                "消息提示音", Prefs.sound(this) ? "已开启" : "已关闭", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Prefs.setSound(SettingsActivity.this, !Prefs.sound(SettingsActivity.this));
+                Toast.makeText(SettingsActivity.this, Prefs.sound(SettingsActivity.this) ? "提示音已开启" : "提示音已关闭", Toast.LENGTH_SHORT).show();
+                recreate();
+            }
+        }));
         list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.STAR, 0xFFE4733A, "主题与外观", ThemeManager.active(this).name, theme));
+        list.addView(Widgets.settingRow(this, Ui.Ico.STAR, 0xFFE4733A, "主题与外观", ThemeManager.active(this).name, new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(SettingsActivity.this, ThemeActivity.class)); }
+        }));
         list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.LOCK, 0xFF8E7CFF, "隐私", "已开启", todo));
+        list.addView(Widgets.settingRow(this, Ui.Ico.SETTINGS, 0xFF6C7BFF,
+                "深色模式", Prefs.dark(this) ? "已开启" : "已关闭", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Prefs.setDark(SettingsActivity.this, !Prefs.dark(SettingsActivity.this));
+                recreate();
+            }
+        }));
         list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.FOLDER, 0xFF36C5A0, "存储空间", "1.2 GB", todo));
+        list.addView(Widgets.settingRow(this, Ui.Ico.CONTACT, 0xFF36C5A0, "字体大小", fontLabel(), new View.OnClickListener() {
+            @Override public void onClick(View v) { pickFont(); }
+        }));
+        list.addView(Ui.divider(this));
+        list.addView(Widgets.settingRow(this, Ui.Ico.FOLDER, 0xFF8E7CFF, "清空所有聊天记录", null, new View.OnClickListener() {
+            @Override public void onClick(View v) { confirmClearAll(); }
+        }));
         list.addView(Ui.divider(this));
         list.addView(Widgets.settingRow(this, Ui.Ico.BELL, 0xFFFF7A45, "检查更新", "当前 " + Updater.currentVersion(this), new View.OnClickListener() {
             @Override public void onClick(View v) { Updater.check(SettingsActivity.this, true); }
         }));
         list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.INFO, 0xFF6C7BFF, "关于 云烨", "v" + Updater.currentVersion(this), todo));
+        list.addView(Widgets.settingRow(this, Ui.Ico.INFO, 0xFF6C7BFF, "关于 云烨", "v" + Updater.currentVersion(this), new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new AlertDialog.Builder(SettingsActivity.this).setTitle("云烨 v" + Updater.currentVersion(SettingsActivity.this))
+                        .setMessage("一个自建即时通讯客户端。\n服务端 Node + SQLite，支持多设备登录、图片/文件/语音消息、群聊、动态与主题包。")
+                        .setPositiveButton("知道了", null).show();
+            }
+        }));
         list.addView(Ui.space(this, 24));
 
         TextView quit = Ui.text(this, "退出登录", 15.5f, Ui.UNREAD);
@@ -109,12 +135,12 @@ public class SettingsActivity extends Activity {
         quit.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 16));
         quit.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                new android.app.AlertDialog.Builder(SettingsActivity.this)
+                new AlertDialog.Builder(SettingsActivity.this)
                         .setTitle("退出登录")
                         .setMessage("退出后需要重新输入账号密码，本机聊天记录会保留。")
                         .setNegativeButton("取消", null)
-                        .setPositiveButton("退出", new android.content.DialogInterface.OnClickListener() {
-                            @Override public void onClick(android.content.DialogInterface dlg, int which) {
+                        .setPositiveButton("退出", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface dlg, int which) {
                                 Store.get(SettingsActivity.this).stopPoll();
                                 NotifyService.stop(SettingsActivity.this);
                                 Api.clearSession(SettingsActivity.this);
@@ -132,5 +158,107 @@ public class SettingsActivity extends Activity {
         root.addView(sv);
         setContentView(root);
     }
-}
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (nameView != null) nameView.setText(Api.nickname(this));
+        if (noView != null) noView.setText("云烨号：" + Api.account(this));
+    }
+
+    private String fontLabel() {
+        float f = Prefs.font(this);
+        if (f <= 0.9f) return "小";
+        if (f >= 1.25f) return "大";
+        if (f >= 1.1f) return "较大";
+        return "标准";
+    }
+
+    private void pickFont() {
+        final String[] names = {"小", "标准", "较大", "大"};
+        final float[] vals = {0.88f, 1.0f, 1.12f, 1.25f};
+        new AlertDialog.Builder(this).setTitle("字体大小").setItems(names, new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int which) {
+                Prefs.setFont(SettingsActivity.this, vals[which]);
+                Toast.makeText(SettingsActivity.this, "字体：" + names[which], Toast.LENGTH_SHORT).show();
+                recreate();
+            }
+        }).show();
+    }
+
+    private void confirmClearAll() {
+        new AlertDialog.Builder(this).setTitle("清空聊天记录")
+                .setMessage("将删除本机所有会话消息（服务器记录保留），确定？")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("清空", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        Store.get(SettingsActivity.this).clearAll();
+                        Toast.makeText(SettingsActivity.this, "已清空本机聊天记录", Toast.LENGTH_SHORT).show();
+                    }
+                }).show();
+    }
+
+    private void showSessions() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String err = null;
+                String[] items = new String[0];
+                try {
+                    JSONArray arr = Api.sessions(SettingsActivity.this);
+                    items = new String[arr.length()];
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.getJSONObject(i);
+                        items[i] = "设备 " + o.optString("token", "?") + "  ·  "
+                                + new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
+                                        .format(new java.util.Date(o.optLong("at")))
+                                + (o.optInt("current") == 1 ? "（本机）" : "");
+                    }
+                } catch (Exception e) {
+                    err = Api.friendly(e);
+                }
+                final String[] its = items;
+                final String e2 = err;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (e2 != null && its.length == 0) {
+                            Toast.makeText(SettingsActivity.this, e2, Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        ArrayAdapter<String> ad = new ArrayAdapter<String>(SettingsActivity.this,
+                                android.R.layout.simple_list_item_1, its);
+                        new AlertDialog.Builder(SettingsActivity.this)
+                                .setTitle("在线设备（点击可下线其他设备）")
+                                .setAdapter(ad, new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int which) {
+                                        if (its[which].contains("（本机）")) {
+                                            Toast.makeText(SettingsActivity.this, "当前设备不能踢下线", Toast.LENGTH_SHORT).show();
+                                            return;
+                                        }
+                                        kick(which);
+                                    }
+                                })
+                                .setNegativeButton("关闭", null).show();
+                    }
+                });
+            }
+        }, "yunye-sessions").start();
+    }
+
+    private void kick(final int idx) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String tip;
+                try {
+                    JSONArray arr = Api.sessions(SettingsActivity.this);
+                    Api.kickSession(SettingsActivity.this, arr.getJSONObject(idx).optString("full"));
+                    tip = "已下线该设备";
+                } catch (Exception e) {
+                    tip = "操作失败：" + Api.friendly(e);
+                }
+                final String t = tip;
+                ui.post(new Runnable() {
+                    @Override public void run() { Toast.makeText(SettingsActivity.this, t, Toast.LENGTH_SHORT).show(); }
+                });
+            }
+        }, "yunye-kick").start();
+    }
+}

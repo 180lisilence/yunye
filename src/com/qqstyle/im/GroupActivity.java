@@ -3,6 +3,7 @@ package com.qqstyle.im;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.os.Handler;
@@ -139,6 +140,14 @@ public class GroupActivity extends Activity {
         });
         body.addView(annBox);
         body.addView(Ui.space(this, 8));
+        body.addView(actionRow("群文件", new View.OnClickListener() {
+            @Override public void onClick(View v) { mediaList("file"); }
+        }));
+        body.addView(Ui.divider(this));
+        body.addView(actionRow("群相册", new View.OnClickListener() {
+            @Override public void onClick(View v) { mediaList("image"); }
+        }));
+        body.addView(Ui.divider(this));
 
         if (owner) {
             body.addView(actionRow("＋ 邀请好友入群", new View.OnClickListener() {
@@ -148,7 +157,7 @@ public class GroupActivity extends Activity {
         }
 
         /* 成员列表 */
-        TextView mh = Ui.text(this, "群成员（" + count + "）", 13, Ui.TEXT_SUB);
+        TextView mh = Ui.text(this, "群成员（" + count + "）" + (count > 0 ? "  ·  长按成员可禁言/移出/转让" : ""), 13, Ui.TEXT_SUB);
         mh.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 6));
         body.addView(mh);
         if (mem != null) {
@@ -156,7 +165,7 @@ public class GroupActivity extends Activity {
                 try {
                     final JSONObject m = mem.getJSONObject(i);
                     final long uid = m.optLong("id");
-                    String nm = m.optString("name");
+                    final String nm = m.optString("name");
                     LinearLayout r = Widgets.row(this);
                     r.addView(new Ui.Avatar(this, nm, uid == Api.uid(this) ? 0xFF3B7BFF : 0xFF12B7F5, Ui.dp(this, 40)));
                     LinearLayout mid = new LinearLayout(this);
@@ -175,6 +184,9 @@ public class GroupActivity extends Activity {
                             @Override public void onClick(View v) { confirmKick(uid, nm); }
                         });
                     }
+                    r.setOnLongClickListener(new View.OnLongClickListener() {
+                        @Override public boolean onLongClick(View v) { memberActions(uid, nm); return true; }
+                    });
                     body.addView(r);
                     body.addView(Ui.divider(this));
                 } catch (Exception ignored) { }
@@ -350,6 +362,135 @@ public class GroupActivity extends Activity {
                                 }
                             }
                         }, "yunye-leave").start();
+                    }
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void mediaList(final String kind) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String err = null;
+                String[] items = new String[0];
+                final List<String> urls = new ArrayList<String>();
+                final List<String> names = new ArrayList<String>();
+                try {
+                    JSONArray arr = Api.groupMedia(GroupActivity.this, conv, kind);
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.getJSONObject(i);
+                        urls.add(o.optString("url"));
+                        names.add((kind.equals("image") ? "图片 " : "") + o.optString("name") + "  "
+                                + new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
+                                        .format(new java.util.Date(o.optLong("at"))));
+                    }
+                    items = names.toArray(new String[0]);
+                } catch (Exception e) {
+                    err = Api.friendly(e);
+                }
+                final String e2 = err;
+                final String[] its = items;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (e2 != null) { Toast.makeText(GroupActivity.this, e2, Toast.LENGTH_SHORT).show(); return; }
+                        if (its.length == 0) {
+                            Toast.makeText(GroupActivity.this, kind.equals("image") ? "群里还没有图片" : "群里还没有文件", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        new AlertDialog.Builder(GroupActivity.this)
+                                .setTitle(kind.equals("image") ? "群相册" : "群文件")
+                                .setItems(its, new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int which) {
+                                        String url = Api.absUrl(urls.get(which));
+                                        if (kind.equals("image")) {
+                                            Intent i = new Intent(GroupActivity.this, ImageViewerActivity.class);
+                                            i.putExtra("url", url);
+                                            startActivity(i);
+                                        } else {
+                                            android.app.DownloadManager dm = (android.app.DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                                            android.net.Uri u = android.net.Uri.parse(url);
+                                            android.app.DownloadManager.Request req = new android.app.DownloadManager.Request(u);
+                                            req.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                                            req.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, urls.get(which).substring(urls.get(which).lastIndexOf('/') + 1));
+                                            dm.enqueue(req);
+                                            Toast.makeText(GroupActivity.this, "开始下载", Toast.LENGTH_SHORT).show();
+                                        }
+                                    }
+                                })
+                                .setNegativeButton("关闭", null).show();
+                    }
+                });
+            }
+        }, "yunye-gmedia").start();
+    }
+
+    private void memberActions(final long uid, final String nm) {
+        if (uid == Api.uid(this)) {
+            Toast.makeText(this, "这是你自己", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        boolean owner = info.optLong("owner") == Api.uid(this);
+        String[] acts = owner
+                ? new String[]{"查看资料", "禁言 10 分钟", "禁言 1 小时", "解除禁言", "移出群聊", "转让群主"}
+                : new String[]{"查看资料"};
+        new AlertDialog.Builder(this).setTitle(nm).setItems(acts, new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int which) {
+                if (which == 0) {
+                    Intent i = new Intent(GroupActivity.this, ProfileActivity.class);
+                    i.putExtra("convId", conv);
+                    i.putExtra("name", nm);
+                    startActivity(i);
+                } else if (which == 1) mute(uid, nm, 10);
+                else if (which == 2) mute(uid, nm, 60);
+                else if (which == 3) mute(uid, nm, 0);
+                else if (which == 4) confirmKick(uid, nm);
+                else if (which == 5) transfer(uid, nm);
+            }
+        }).show();
+    }
+
+    private void mute(final long uid, final String nm, final int minutes) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String tip;
+                try {
+                    Api.groupMute(GroupActivity.this, conv, uid, minutes);
+                    tip = minutes == 0 ? "已解除禁言" : ("已禁言「" + nm + "」" + minutes + " 分钟");
+                } catch (Exception e) {
+                    tip = "操作失败：" + Api.friendly(e);
+                }
+                final String t = tip;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        Toast.makeText(GroupActivity.this, t, Toast.LENGTH_SHORT).show();
+                        load();
+                    }
+                });
+            }
+        }, "yunye-mute").start();
+    }
+
+    private void transfer(final long uid, final String nm) {
+        new AlertDialog.Builder(this).setTitle("转让群主")
+                .setMessage("把群主转让给「" + nm + "」？转让后你将成为普通成员。")
+                .setPositiveButton("转让", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                String tip;
+                                try {
+                                    Api.groupTransfer(GroupActivity.this, conv, uid);
+                                    tip = "群主已转让";
+                                } catch (Exception e) {
+                                    tip = "转让失败：" + Api.friendly(e);
+                                }
+                                final String t = tip;
+                                ui.post(new Runnable() {
+                                    @Override public void run() {
+                                        Toast.makeText(GroupActivity.this, t, Toast.LENGTH_SHORT).show();
+                                        load();
+                                    }
+                                });
+                            }
+                        }, "yunye-transfer").start();
                     }
                 }).setNegativeButton("取消", null).show();
     }

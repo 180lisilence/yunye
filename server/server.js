@@ -170,11 +170,6 @@ app.post('/api/logout', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
-app.get('/api/me', wrap((req, res) => {
-  const u = need(req, res); if (!u) return;
-  res.json({ user: { id: u.uid, account: u.account, nickname: u.nickname, color: u.color } });
-}));
-
 app.get('/api/conversations', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const list = q.convs.all(u.uid).map(c => {
@@ -189,7 +184,7 @@ app.get('/api/conversations', wrap((req, res) => {
       id: c.id, type: c.type, name: c.name, color: c.color, group: c.type === 'group',
       last: last ? { id: last.id, body: last.body, from: last.sender, fromNick, at: last.created_at, mine: last.sender === u.uid } : null,
       unread, readId, lastId,
-      members: members.map(m => ({ id: m.id, name: m.nickname })),
+      members: members.map(m => ({ id: m.id, name: m.nickname, account: m.account, color: m.color })),
     };
   });
   list.sort((a, b) => ((b.last && b.last.id) || 0) - ((a.last && a.last.id) || 0));
@@ -341,15 +336,6 @@ app.post('/api/friends/remove', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
-app.get('/api/friends', wrap((req, res) => {
-  const u = need(req, res); if (!u) return;
-  const rows = db.prepare(`SELECT x.id, x.account, x.nickname AS name, x.color FROM friendships f
-      JOIN users x ON x.id = (CASE WHEN f.a=? THEN f.b ELSE f.a END)
-      WHERE (f.a=? OR f.b=?) AND f.status='accepted' GROUP BY x.id`).all(u.uid, u.uid, u.uid);
-  const pending = db.prepare("SELECT COUNT(*) n FROM friendships WHERE b=? AND status='pending'").get(u.uid).n;
-  res.json({ friends: rows.map(r => ({ id: r.id, account: r.account, name: r.name, color: r.color })), pending });
-}));
-
 /* ---------------- 群管理 ---------------- */
 app.post('/api/groups', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
@@ -373,7 +359,7 @@ app.get('/api/groups', wrap((req, res) => {
   const c = q.conv.get(id);
   if (!c) return res.status(404).json({ error: 'no-conv' });
   res.json({ id: c.id, name: c.name, owner: c.owner, announce: c.announce || '', type: c.type,
-            members: q.members.all(id).map(m => ({ id: m.id, name: m.nickname, account: m.account })) });
+            members: q.members.all(id).map(m => ({ id: m.id, name: m.nickname, account: m.account, color: m.color, muted: (db.prepare("SELECT mute_until FROM conv_members WHERE conv=? AND uid=?").get(id, m.id) || {}).mute_until || 0 })) });
 }));
 
 app.post('/api/groups/invite', wrap((req, res) => {
@@ -462,6 +448,233 @@ app.post('/api/groups/announce', wrap((req, res) => {
   if (!c) return res.status(404).json({ error: 'no-conv' });
   if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
   db.prepare('UPDATE convs SET announce=? WHERE id=?').run(text, conv);
+  res.json({ ok: true });
+}));
+
+/* ---------------- 消息撤回 / 搜索 ---------------- */
+app.post('/api/messages/recall', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const id = Number(req.body.id);
+  const m = q.msgById.get(id);
+  if (!m) return res.status(404).json({ error: 'no-msg' });
+  if (m.sender !== u.uid) return res.status(403).json({ error: 'not-owner', hint: '只能撤回自己的消息' });
+  if (Date.now() - m.created_at > 5 * 60 * 1000) return res.status(400).json({ error: 'too-late', hint: '超过 5 分钟不能撤回' });
+  db.prepare("UPDATE messages SET kind='recalled', body='', media_url=NULL, media_name=NULL, media_size=0, media_dur=0 WHERE id=?").run(id);
+  wake();
+  res.json({ ok: true });
+}));
+
+app.get('/api/search', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const kw = String(req.query.q || '').trim();
+  if (!kw) return res.json({ messages: [] });
+  const rows = db.prepare(`SELECT m.* FROM messages m JOIN conv_members cm ON cm.conv=m.conv AND cm.uid=?
+      WHERE m.kind!='recalled' AND m.body LIKE ? ORDER BY m.id DESC LIMIT 50`).all(u.uid, '%' + kw + '%');
+  res.json({ messages: rows.map(m => shape(m, u.uid)) });
+}));
+
+/* ---------------- 会话偏好：置顶/免打扰/清空 ---------------- */
+addCol('conv_members', 'pinned', 'INTEGER DEFAULT 0');
+addCol('conv_members', 'muted', 'INTEGER DEFAULT 0');
+
+app.post('/api/convs/pref', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const conv = Number(req.body.conv);
+  if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
+  db.prepare('UPDATE conv_members SET pinned=?, muted=? WHERE conv=? AND uid=?').run(
+    req.body.pinned ? 1 : 0, req.body.muted ? 1 : 0, conv, u.uid);
+  res.json({ ok: true });
+}));
+
+app.post('/api/convs/clear', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const conv = Number(req.body.conv);
+  if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
+  db.prepare('DELETE FROM messages WHERE conv=?').run(conv);
+  db.prepare('UPDATE reads SET last_id=0 WHERE conv=?').run(conv);
+  wake();
+  res.json({ ok: true });
+}));
+
+/* ---------------- 好友备注 / 分组 / 黑名单 ---------------- */
+addCol('friendships', 'remark', 'TEXT');
+addCol('friendships', 'grp', 'TEXT');
+addCol('friendships', 'blocked', 'INTEGER DEFAULT 0');
+
+app.get('/api/friends', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const rows = db.prepare(`SELECT x.id, x.account, x.nickname AS name, x.color, f.remark, f.grp, f.blocked
+      FROM friendships f JOIN users x ON x.id = (CASE WHEN f.a=? THEN f.b ELSE f.a END)
+      WHERE (f.a=? OR f.b=?) AND f.status='accepted' GROUP BY x.id`).all(u.uid, u.uid, u.uid);
+  const pending = db.prepare("SELECT COUNT(*) n FROM friendships WHERE b=? AND status='pending'").get(u.uid).n;
+  res.json({ friends: rows.map(r => ({ id: r.id, account: r.account, name: r.name, color: r.color,
+      remark: r.remark || '', grp: r.grp || '', blocked: r.blocked ? 1 : 0 })), pending });
+}));
+
+app.post('/api/friends/remark', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const uid = Number(req.body.uid);
+  const remark = String(req.body.remark || '').slice(0, 20);
+  const grp = String(req.body.grp || '').slice(0, 20);
+  const r = db.prepare('SELECT * FROM friendships WHERE (a=? AND b=?) OR (a=? AND b=?)').get(u.uid, uid, uid, u.uid);
+  if (!r) return res.status(404).json({ error: 'no-friend' });
+  db.prepare('UPDATE friendships SET remark=?, grp=? WHERE a=? AND b=?').run(remark, grp, r.a, r.b);
+  res.json({ ok: true });
+}));
+
+app.post('/api/friends/block', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const uid = Number(req.body.uid);
+  const blocked = req.body.blocked === false ? 0 : 1;
+  const r = db.prepare('SELECT * FROM friendships WHERE (a=? AND b=?) OR (a=? AND b=?)').get(u.uid, uid, uid, u.uid);
+  if (!r) return res.status(404).json({ error: 'no-friend' });
+  db.prepare('UPDATE friendships SET blocked=? WHERE a=? AND b=?').run(blocked, r.a, r.b);
+  res.json({ ok: true });
+}));
+
+/* ---------------- 群禁言 / 群主转让 ---------------- */
+addCol('conv_members', 'mute_until', 'INTEGER DEFAULT 0');
+
+app.get('/api/groups/media', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const conv = Number(req.query.conv);
+  if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
+  const kind = String(req.query.kind || 'image');
+  const rows = db.prepare(`SELECT id,sender,kind,body,media_url,media_name,media_size,created_at
+      FROM messages WHERE conv=? AND kind=? AND media_url IS NOT NULL AND media_url<>''
+      ORDER BY id DESC LIMIT 200`).all(conv, kind);
+  res.json({ items: rows.map(r => ({ id: r.id, url: r.media_url, name: r.media_name || r.body,
+      size: r.media_size || 0, at: r.created_at })) });
+}));
+app.post('/api/groups/mute', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const conv = Number(req.body.conv), uid = Number(req.body.uid);
+  const minutes = Number(req.body.minutes || 0);
+  const c = q.conv.get(conv);
+  if (!c) return res.status(404).json({ error: 'no-conv' });
+  if (c.owner !== u.uid) return res.status(403).json({ error: 'not-owner', hint: '只有群主能设置禁言' });
+  db.prepare('UPDATE conv_members SET mute_until=? WHERE conv=? AND uid=?')
+    .run(minutes > 0 ? Date.now() + minutes * 60000 : 0, conv, uid);
+  if (minutes > 0) db.prepare('INSERT INTO messages(conv,sender,kind,body,created_at) VALUES(?,?,?,?,?)')
+    .run(conv, u.uid, 'text', `「${(q.uid.get(uid) || {}).nickname || uid}」被禁言 ${minutes} 分钟`, now());
+  wake();
+  res.json({ ok: true });
+}));
+
+app.post('/api/groups/transfer', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const conv = Number(req.body.conv), uid = Number(req.body.uid);
+  const c = q.conv.get(conv);
+  if (!c) return res.status(404).json({ error: 'no-conv' });
+  if (c.owner !== u.uid) return res.status(403).json({ error: 'not-owner' });
+  if (!q.member.get(conv, uid)) return res.status(400).json({ error: 'not-member' });
+  db.prepare('UPDATE convs SET owner=? WHERE id=?').run(uid, conv);
+  db.prepare('INSERT INTO messages(conv,sender,kind,body,created_at) VALUES(?,?,?,?,?)')
+    .run(conv, u.uid, 'text', `群主已转让给「${(q.uid.get(uid) || {}).nickname || uid}」`, now());
+  wake();
+  res.json({ ok: true });
+}));
+
+/* ---------------- 动态（朋友圈） ---------------- */
+db.exec(`CREATE TABLE IF NOT EXISTS moments(id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER,
+  body TEXT, img TEXT, created_at INTEGER);
+  CREATE TABLE IF NOT EXISTS moment_likes(mid INTEGER, uid INTEGER, PRIMARY KEY(mid,uid));
+  CREATE TABLE IF NOT EXISTS moment_comments(id INTEGER PRIMARY KEY AUTOINCREMENT, mid INTEGER,
+  uid INTEGER, body TEXT, created_at INTEGER);`);
+
+app.post('/api/moments', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const body = String(req.body.body || '').trim();
+  const img = req.body.img ? String(req.body.img) : null;
+  if (!body && !img) return res.status(400).json({ error: 'empty' });
+  const id = db.prepare('INSERT INTO moments(uid,body,img,created_at) VALUES(?,?,?,?)').run(u.uid, body, img, now()).lastInsertRowid;
+  res.json({ id: Number(id) });
+}));
+
+function momentShape(m, uid) {
+  const u = q.uid.get(m.uid) || { nickname: '未知', color: -12815617 };
+  const likes = db.prepare('SELECT COUNT(*) n FROM moment_likes WHERE mid=?').get(m.id).n;
+  const mine = db.prepare('SELECT 1 x FROM moment_likes WHERE mid=? AND uid=?').get(m.id, uid);
+  const cm = db.prepare('SELECT COUNT(*) n FROM moment_comments WHERE mid=?').get(m.id).n;
+  return { id: m.id, uid: m.uid, name: u.nickname, color: u.color, body: m.body, img: m.img,
+           at: m.created_at, likes: likes, liked: !!mine, comments: cm, mine: m.uid === uid };
+}
+
+app.get('/api/moments', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const rows = db.prepare('SELECT * FROM moments ORDER BY id DESC LIMIT 50').all();
+  res.json({ moments: rows.map(m => momentShape(m, u.uid)) });
+}));
+
+app.post('/api/moments/like', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const mid = Number(req.body.id);
+  const has = db.prepare('SELECT 1 x FROM moment_likes WHERE mid=? AND uid=?').get(mid, u.uid);
+  if (has) db.prepare('DELETE FROM moment_likes WHERE mid=? AND uid=?').run(mid, u.uid);
+  else db.prepare('INSERT INTO moment_likes(mid,uid) VALUES(?,?)').run(mid, u.uid);
+  res.json({ ok: true, liked: !has });
+}));
+
+app.post('/api/moments/comment', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const mid = Number(req.body.id);
+  const body = String(req.body.body || '').trim();
+  if (!body) return res.status(400).json({ error: 'empty' });
+  db.prepare('INSERT INTO moment_comments(mid,uid,body,created_at) VALUES(?,?,?,?)').run(mid, u.uid, body.slice(0, 500), now());
+  res.json({ ok: true });
+}));
+
+app.get('/api/moments/comments', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const mid = Number(req.query.id);
+  const rows = db.prepare('SELECT c.*, x.nickname AS name FROM moment_comments c JOIN users x ON x.id=c.uid WHERE mid=? ORDER BY c.id ASC').all(mid);
+  res.json({ comments: rows.map(r => ({ name: r.name, body: r.body, at: r.created_at, mine: r.uid === u.uid })) });
+}));
+
+/* ---------------- 个人资料：昵称/头像/密码，多设备登录 ---------------- */
+addCol('users', 'avatar', 'TEXT');
+
+app.get('/api/me', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const row = q.uid.get(u.uid);
+  res.json({ user: { id: row.id, account: row.account, nickname: row.nickname, color: row.color, avatar: row.avatar || '' } });
+}));
+
+app.post('/api/me/profile', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const nick = req.body.nickname == null ? null : String(req.body.nickname).trim().slice(0, 20);
+  const avatar = req.body.avatar == null ? null : String(req.body.avatar);
+  if (nick !== null) {
+    if (!nick) return res.status(400).json({ error: 'bad-name' });
+    db.prepare('UPDATE users SET nickname=? WHERE id=?').run(nick, u.uid);
+  }
+  if (avatar !== null) db.prepare('UPDATE users SET avatar=? WHERE id=?').run(avatar, u.uid);
+  wake();
+  res.json({ ok: true });
+}));
+
+app.post('/api/me/password', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const oldP = String(req.body.old || ''), newP = String(req.body.pass || '');
+  const row = q.uid.get(u.uid);
+  if (row.pass !== oldP) return res.status(400).json({ error: 'bad-old', hint: '原密码不正确' });
+  if (newP.length < 6) return res.status(400).json({ error: 'short', hint: '新密码至少 6 位' });
+  db.prepare('UPDATE users SET pass=? WHERE id=?').run(newP, u.uid);
+  db.prepare('DELETE FROM sessions WHERE uid=? AND token<>?').run(u.uid, u.token);
+  res.json({ ok: true });
+}));
+
+app.get('/api/sessions', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const rows = db.prepare('SELECT token, created_at FROM sessions WHERE uid=? ORDER BY created_at DESC').all(u.uid);
+  res.json({ sessions: rows.map(r => ({ token: r.token.slice(0, 8), at: r.created_at, current: r.token === u.token ? 1 : 0, full: r.token })) });
+}));
+
+app.post('/api/sessions/kick', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const tok = String(req.body.token || '');
+  if (tok === u.token) return res.status(400).json({ error: 'self', hint: '不能踢掉当前设备' });
+  db.prepare('DELETE FROM sessions WHERE uid=? AND token=?').run(u.uid, tok);
   res.json({ ok: true });
 }));
 

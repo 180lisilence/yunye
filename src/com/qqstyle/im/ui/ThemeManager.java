@@ -150,6 +150,8 @@ public final class ThemeManager {
     public static Theme init(Context c) {
         Theme t = active(c);
         Ui.apply(t);
+        Ui.FONT_SCALE = com.qqstyle.im.data.Prefs.font(c);
+        if (com.qqstyle.im.data.Prefs.dark(c)) Ui.applyDark();
         return t;
     }
 

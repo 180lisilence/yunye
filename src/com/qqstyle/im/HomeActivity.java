@@ -377,9 +377,16 @@ public class HomeActivity extends Activity implements Store.Listener {
         if (msgList == null) return;
         msgList.removeAllViews();
         List<Store.Conv> convs = store.convs();
+        java.util.Collections.sort(convs, new java.util.Comparator<Store.Conv>() {
+            @Override public int compare(Store.Conv a, Store.Conv b) {
+                if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+                return Long.compare(b.lastId, a.lastId);
+            }
+        });
         for (int i = 0; i < convs.size(); i++) {
             final Store.Conv c = convs.get(i);
-            View r = Widgets.convRow(this, c.name, c.preview(), c.time(), c.unread, c.color, c.group,
+            String pv = (c.muted ? "🔕 " : "") + c.preview();
+            View r = Widgets.convRow(this, (c.pinned ? "📌 " : "") + c.name, pv, c.time(), c.unread, c.color, c.group,
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             store.markRead(c.id);
@@ -392,6 +399,20 @@ public class HomeActivity extends Activity implements Store.Listener {
                             refreshBadges();
                         }
                     });
+            r.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    String[] acts = {c.pinned ? "取消置顶" : "置顶会话", c.muted ? "关闭免打扰" : "消息免打扰", "清空聊天记录"};
+                    new android.app.AlertDialog.Builder(HomeActivity.this).setItems(acts,
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int which) {
+                                if (which == 0) { store.setPref(c.id, !c.pinned, c.muted); renderConvs(); }
+                                else if (which == 1) { store.setPref(c.id, c.pinned, !c.muted); renderConvs(); }
+                                else { store.clearConv(c.id); renderConvs(); Toast.makeText(HomeActivity.this, "已清空聊天记录", Toast.LENGTH_SHORT).show(); }
+                            }
+                        }).show();
+                    return true;
+                }
+            });
             msgList.addView(r);
             msgList.addView(Ui.divider(this));
         }
@@ -606,6 +627,18 @@ public class HomeActivity extends Activity implements Store.Listener {
             list.addView(r);
             list.addView(Ui.divider(this));
         }
+
+        TextView go = Ui.boldText(this, "进入动态广场", 14, Color.WHITE);
+        go.setGravity(Gravity.CENTER);
+        go.setBackgroundColor(Ui.BLUE);
+        LinearLayout.LayoutParams gp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 44));
+        gp.leftMargin = Ui.dp(this, 16);
+        gp.rightMargin = Ui.dp(this, 16);
+        gp.topMargin = Ui.dp(this, 14);
+        go.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(HomeActivity.this, MomentsActivity.class)); }
+        });
+        list.addView(go, gp);
         return sv;
     }
 }
