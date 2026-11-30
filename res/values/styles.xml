@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="QQTheme" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:statusBarColor">#12B7F5</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:colorAccent">#12B7F5</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <style name="QQSplash" parent="QQTheme">
+        <item name="android:windowBackground">#12B7F5</item>
+        <item name="android:windowFullscreen">false</item>
+    </style>
+</resources>

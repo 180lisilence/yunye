@@ -1,0 +1,4 @@
+# QQStyle（云烨前身）零 Gradle 离线构建
+- 编译：`powershell -ExecutionPolicy Bypass -File build.ps1`（需要 JDK、build-tools、android.jar，路径见脚本顶部）
+- 产物：`YunYe-<version>.apk`，自签 qqstyle.keystore（不入库，本地生成）
+- 结构：src/ 源码（无 AndroidX、无第三方库，UI 全部代码绘制）；res/ 仅字符串与图标；无 gradle 工程

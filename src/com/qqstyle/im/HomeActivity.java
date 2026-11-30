@@ -1,0 +1,474 @@
+package com.qqstyle.im;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.qqstyle.im.data.Demo;
+import com.qqstyle.im.ui.Ui;
+import com.qqstyle.im.ui.ThemeManager;
+import com.qqstyle.im.ui.Widgets;
+import com.qqstyle.im.ui.Updater;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** 主界面：左上头像（点开左侧抽屉）、消息/联系人/动态三页签、会话未读与页签总红点。 */
+public class HomeActivity extends Activity {
+
+    private final List<View> pages = new ArrayList<View>();
+    private final List<Ui.Ico> tabIcos = new ArrayList<Ui.Ico>();
+    private final List<TextView> tabLabels = new ArrayList<TextView>();
+    private final List<TextView> tabBadges = new ArrayList<TextView>();
+    private TextView barTitle;
+    private LinearLayout msgList;
+    private FrameLayout rootLayer;
+    private View scrim;
+    private LinearLayout drawer;
+    private boolean drawerOpen = false;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        ThemeManager.init(this);
+        getWindow().setStatusBarColor(Ui.BLUE);
+
+        rootLayer = new FrameLayout(this);
+        rootLayer.setBackgroundColor(Ui.PAGE_BG);
+
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setBackgroundColor(Ui.PAGE_BG);
+        page.setFitsSystemWindows(true);
+        rootLayer.addView(page, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // ---------- 标题栏：头像在左，标题居中偏左，右侧搜索/加号 ----------
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(Ui.BLUE);
+        bar.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 14), 0);
+        bar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
+
+        Ui.Avatar me = new Ui.Avatar(this, "我", 0xFF3B7BFF, Ui.dp(this, 32));
+        bar.addView(me);
+        me.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleDrawer(); }
+        });
+
+        barTitle = Ui.boldText(this, "消息", 17.5f, Color.WHITE);
+        LinearLayout.LayoutParams tp = Ui.lpw(1);
+        tp.leftMargin = Ui.dp(this, 10);
+        bar.addView(barTitle, tp);
+
+        Ui.Ico search = new Ui.Ico(this, Ui.Ico.SEARCH, Ui.dp(this, 24)).tint(Color.WHITE);
+        bar.addView(search, Ui.lp(Ui.dp(this, 24), Ui.dp(this, 24)));
+        search.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Toast.makeText(HomeActivity.this, "搜索（骨架示意）", Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        Ui.Ico plus = new Ui.Ico(this, Ui.Ico.PLUS, Ui.dp(this, 24)).tint(Color.WHITE);
+        LinearLayout.LayoutParams pp = Ui.lp(Ui.dp(this, 24), Ui.dp(this, 24));
+        pp.leftMargin = Ui.dp(this, 18);
+        bar.addView(plus, pp);
+        plus.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Toast.makeText(HomeActivity.this, "加号菜单（骨架示意）", Toast.LENGTH_SHORT).show();
+            }
+        });
+        page.addView(bar);
+
+        // ---------- 内容区 ----------
+        FrameLayout content = new FrameLayout(this);
+        content.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        page.addView(content);
+
+        pages.add(buildMsgPage());
+        pages.add(buildContactsPage());
+        pages.add(buildDynamicPage());
+        for (View p : pages) {
+            p.setVisibility(View.GONE);
+            content.addView(p, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        pages.get(0).setVisibility(View.VISIBLE);
+
+        // ---------- 底栏 ----------
+        View hair = new View(this);
+        hair.setBackgroundColor(Ui.DIVIDER);
+        page.addView(hair, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setBackgroundColor(Ui.TAB_BG);
+        tabs.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 4));
+        page.addView(tabs, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 54)));
+
+        String[] names = {"消息", "联系人", "动态"};
+        int[] icons = {Ui.Ico.BUBBLE, Ui.Ico.CONTACT, Ui.Ico.DYNAMIC};
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+
+            FrameLayout iconWrap = new FrameLayout(this);
+            Ui.Ico ic = new Ui.Ico(this, icons[i], Ui.dp(this, 24));
+            iconWrap.addView(ic, new FrameLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24)));
+            TextView badge = badgeView();
+            FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 16));
+            bp.gravity = Gravity.TOP | Gravity.RIGHT;
+            bp.leftMargin = Ui.dp(this, 12);
+            iconWrap.addView(badge, bp);
+            item.addView(iconWrap, Ui.lp(Ui.dp(this, 34), Ui.dp(this, 24)));
+
+            TextView lab = Ui.text(this, names[i], 10.5f, Ui.TEXT_SUB);
+            LinearLayout.LayoutParams lp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = Ui.dp(this, 2);
+            item.addView(lab, lp);
+
+            item.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (idx == 0 && Demo.totalUnread() > 0) {
+                        // 点消息页签 = 批量清除所有会话红点（QQ 行为）
+                        Demo.clearAllUnread();
+                        renderConvs();
+                        refreshBadges();
+                        Toast.makeText(HomeActivity.this, "已清除全部未读", Toast.LENGTH_SHORT).show();
+                    }
+                    select(idx);
+                }
+            });
+
+            tabIcos.add(ic);
+            tabLabels.add(lab);
+            tabBadges.add(badge);
+            LinearLayout.LayoutParams ip = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ip.weight = 1;
+            ip.gravity = Gravity.CENTER;
+            tabs.addView(item, ip);
+        }
+
+        // ---------- 抽屉遮罩 ----------
+        scrim = new View(this);
+        scrim.setBackgroundColor(0x99000000);
+        scrim.setVisibility(View.GONE);
+        rootLayer.addView(scrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        scrim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleDrawer(); }
+        });
+
+        // ---------- 左侧抽屉 ----------
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int drawerW = (int) (screenW * 0.80f);
+        drawer = buildDrawer();
+        FrameLayout.LayoutParams dp = new FrameLayout.LayoutParams(drawerW, ViewGroup.LayoutParams.MATCH_PARENT);
+        rootLayer.addView(drawer, dp);
+        drawer.setTranslationX(-drawerW);
+        drawer.setVisibility(View.GONE);
+
+        setContentView(rootLayer);
+
+        renderConvs();
+        refreshBadges();
+        select(0);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (msgList != null) {
+            renderConvs();
+            refreshBadges();
+        }
+    }
+
+    // ---------------- 抽屉 ----------------
+    private LinearLayout buildDrawer() {
+        LinearLayout d = new LinearLayout(this);
+        d.setOrientation(LinearLayout.VERTICAL);
+        d.setBackgroundColor(Ui.CARD_BG);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setBackgroundColor(Ui.BLUE);
+        head.setPadding(Ui.dp(this, 20), Ui.dp(this, 34), Ui.dp(this, 20), Ui.dp(this, 20));
+        head.addView(new Ui.Avatar(this, "我", 0xFF3B7BFF, Ui.dp(this, 64)));
+        TextView n = Ui.boldText(this, "豆包用户", 18, Color.WHITE);
+        LinearLayout.LayoutParams np = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        np.topMargin = Ui.dp(this, 12);
+        head.addView(n, np);
+        TextView q = Ui.text(this, "QQ号：100086 · LV.8", 12, 0xCCFFFFFF);
+        LinearLayout.LayoutParams qp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qp.topMargin = Ui.dp(this, 4);
+        head.addView(q, qp);
+        d.addView(head);
+
+        View.OnClickListener open = new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                toggleDrawer();
+                startActivity(new Intent(HomeActivity.this, SettingsActivity.class));
+            }
+        };
+        d.addView(Widgets.settingRow(this, Ui.Ico.CONTACT, 0xFF12B7F5, "个人信息", null, open));
+        d.addView(Ui.divider(this));
+        d.addView(Widgets.settingRow(this, Ui.Ico.STAR, 0xFFFFC94D, "我的收藏", null,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { toast("我的收藏（骨架示意）"); }
+                }));
+        d.addView(Ui.divider(this));
+        d.addView(Widgets.settingRow(this, Ui.Ico.MOMENT, 0xFF6C7BFF, "空间相册", null,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { toast("空间相册（骨架示意）"); }
+                }));
+        d.addView(Ui.divider(this));
+        d.addView(Widgets.settingRow(this, Ui.Ico.QR, 0xFF36C5A0, "扫一扫", null,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { toast("扫一扫（骨架示意）"); }
+                }));
+        d.addView(Ui.divider(this));
+        d.addView(Widgets.settingRow(this, Ui.Ico.SETTINGS, 0xFF8E7CFF, "设置", null, open));
+
+        d.addView(new View(this), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        TextView v = Ui.text(this, "云烨 v" + Updater.currentVersion(this), 11, Ui.TEXT_HINT);
+        v.setGravity(Gravity.CENTER);
+        v.setPadding(0, 0, 0, Ui.dp(this, 16));
+        d.addView(v, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40)));
+        return d;
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+    }
+
+    private void toggleDrawer() {
+        if (drawerOpen) {
+            drawer.animate().translationX(-drawer.getWidth()).setDuration(200).start();
+            scrim.animate().alpha(0f).setDuration(200).start();
+            scrim.postDelayed(new Runnable() {
+                @Override public void run() { scrim.setVisibility(View.GONE); drawer.setVisibility(View.GONE); }
+            }, 200);
+            drawerOpen = false;
+        } else {
+            scrim.setAlpha(0f);
+            scrim.setVisibility(View.VISIBLE);
+            drawer.setVisibility(View.VISIBLE);
+            drawer.setTranslationX(-drawer.getWidth());
+            scrim.animate().alpha(1f).setDuration(200).start();
+            drawer.animate().translationX(0f).setDuration(200).start();
+            drawerOpen = true;
+        }
+    }
+
+    // ---------------- 页签 ----------------
+    private TextView badgeView() {
+        TextView t = Ui.boldText(this, "", 9.5f, Color.WHITE);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(Ui.round(Ui.UNREAD, Ui.dp(this, 8)));
+        t.setMinWidth(Ui.dp(this, 16));
+        t.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
+        t.setVisibility(View.GONE);
+        return t;
+    }
+
+    private void select(int idx) {
+        for (int i = 0; i < pages.size(); i++) pages.get(i).setVisibility(i == idx ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < tabIcos.size(); i++) {
+            boolean on = i == idx;
+            tabIcos.get(i).tint(on ? Ui.TAB_SELECTED : Ui.TAB_NORMAL);
+            tabLabels.get(i).setTextColor(on ? Ui.BLUE : Ui.TEXT_SUB);
+        }
+        barTitle.setText(idx == 0 ? "消息" : idx == 1 ? "联系人" : "动态");
+        if (idx == 0) refreshBadges();
+    }
+
+    private void refreshBadges() {
+        int total = Demo.totalUnread();
+        TextView b = tabBadges.get(0);
+        if (total > 0) {
+            b.setText(total > 99 ? "99+" : String.valueOf(total));
+            b.setVisibility(View.VISIBLE);
+        } else {
+            b.setVisibility(View.GONE);
+        }
+    }
+
+    // ---------------- 消息页 ----------------
+    private View buildMsgPage() {
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Ui.PAGE_BG);
+
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 顶部搜索条
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        searchRow.setBackgroundColor(Ui.CARD_BG);
+        searchRow.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setBackground(Ui.round(Ui.PAGE_BG, Ui.dp(this, 16)));
+        pill.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+        pill.addView(new Ui.Ico(this, Ui.Ico.SEARCH, Ui.dp(this, 16)).tint(Ui.TEXT_HINT));
+        pill.addView(Ui.text(this, " 搜索", 13, Ui.TEXT_HINT));
+        searchRow.addView(pill, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 32)));
+        list.addView(searchRow);
+        list.addView(Ui.divider(this));
+
+        msgList = new LinearLayout(this);
+        msgList.setOrientation(LinearLayout.VERTICAL);
+        list.addView(msgList, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        return sv;
+    }
+
+    /** 会话列表按当前数据重绘：未读数、预览、时间都跟着状态走。 */
+    private void renderConvs() {
+        if (msgList == null) return;
+        msgList.removeAllViews();
+        List<Demo.Conv> convs = Demo.convs();
+        for (int i = 0; i < convs.size(); i++) {
+            final int idx = i;
+            final Demo.Conv c = convs.get(i);
+            View r = Widgets.convRow(this, c.name, c.preview(), c.time, c.unread, c.color, c.group,
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            c.unread = 0;
+                            refreshBadges();
+                            Intent it = new Intent(HomeActivity.this, ChatActivity.class);
+                            it.putExtra("index", idx);
+                            startActivity(it);
+                        }
+                    });
+            msgList.addView(r);
+            msgList.addView(Ui.divider(this));
+        }
+    }
+
+    // ---------------- 联系人页 ----------------
+    private View buildContactsPage() {
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Ui.PAGE_BG);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Object[][] quick = {
+                {Integer.valueOf(Ui.Ico.ADD_FRIEND), Integer.valueOf(0xFF12B7F5), "新朋友"},
+                {Integer.valueOf(Ui.Ico.GROUP), Integer.valueOf(0xFF6C7BFF), "群聊"},
+                {Integer.valueOf(Ui.Ico.DEVICE), Integer.valueOf(0xFF36C5A0), "设备"},
+        };
+        for (final Object[] q : quick) {
+            final int qi = ((Integer) q[0]).intValue();
+            final int qc = ((Integer) q[1]).intValue();
+            final String ql = (String) q[2];
+            LinearLayout r = Widgets.row(this);
+            r.addView(Widgets.iconBox(this, qi, qc, 40));
+            TextView t = Ui.text(this, ql, 16, Ui.TEXT_MAIN);
+            LinearLayout.LayoutParams tp = Ui.lpw(1);
+            tp.leftMargin = Ui.dp(this, 12);
+            r.addView(t, tp);
+            r.addView(Ui.text(this, "›", 20, Ui.TEXT_HINT));
+            r.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { toast(ql + "（骨架示意）"); }
+            });
+            list.addView(r);
+            list.addView(Ui.divider(this));
+        }
+
+        String cur = "";
+        List<Demo.Contact> cs = Demo.contacts();
+        for (final Demo.Contact c : cs) {
+            if (!c.section.equals(cur)) {
+                cur = c.section;
+                TextView h = Ui.text(this, c.section, 13, Ui.TEXT_SUB);
+                h.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 6));
+                h.setBackgroundColor(Ui.PAGE_BG);
+                list.addView(h);
+            }
+            LinearLayout r = Widgets.row(this);
+            r.addView(new Ui.Avatar(this, c.name, c.color, Ui.dp(this, 42)));
+            TextView t = Ui.text(this, c.name, 16, Ui.TEXT_MAIN);
+            LinearLayout.LayoutParams tp = Ui.lpw(1);
+            tp.leftMargin = Ui.dp(this, 12);
+            r.addView(t, tp);
+            r.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { toast("打开 " + c.name + " 资料（骨架示意）"); }
+            });
+            list.addView(r);
+            list.addView(Ui.divider(this));
+        }
+        return sv;
+    }
+
+    // ---------------- 动态页 ----------------
+    private View buildDynamicPage() {
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(Ui.PAGE_BG);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setBackgroundColor(Ui.CARD_BG);
+        header.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(new Ui.Avatar(this, "我", 0xFF3B7BFF, Ui.dp(this, 42)));
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams mp = Ui.lpw(1);
+        mp.leftMargin = Ui.dp(this, 12);
+        mid.addView(Ui.boldText(this, "我的空间", 16, Ui.TEXT_MAIN));
+        TextView s = Ui.text(this, "分享生活，留住感动", 12, Ui.TEXT_SUB);
+        LinearLayout.LayoutParams sp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sp.topMargin = Ui.dp(this, 3);
+        mid.addView(s, sp);
+        top.addView(mid, mp);
+        top.addView(Ui.text(this, "进入空间 ›", 12, Ui.BLUE));
+        header.addView(top);
+
+        TextView add = Ui.text(this, "记录此刻", 13, Ui.TEXT_SUB);
+        add.setGravity(Gravity.CENTER);
+        add.setBackground(Ui.round(0xFFF5F5F5, Ui.dp(this, 16)));
+        LinearLayout.LayoutParams addp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 34));
+        addp.topMargin = Ui.dp(this, 14);
+        header.addView(add, addp);
+        list.addView(header);
+        list.addView(Ui.space(this, 8));
+
+        int[] ico = {Ui.Ico.MOMENT, Ui.Ico.CAMERA, Ui.Ico.STAR, Ui.Ico.PLACE, Ui.Ico.GROUP};
+        int[] col = {0xFF12B7F5, 0xFFFF9F43, 0xFFFFC94D, 0xFF36C5A0, 0xFF6C7BFF};
+        List<String> rows = Demo.dynRows();
+        for (int i = 0; i < rows.size() && i < ico.length; i++) {
+            LinearLayout r = Widgets.row(this);
+            r.addView(Widgets.iconBox(this, ico[i], col[i], 36));
+            TextView t = Ui.text(this, rows.get(i), 15.5f, Ui.TEXT_MAIN);
+            LinearLayout.LayoutParams tp = Ui.lpw(1);
+            tp.leftMargin = Ui.dp(this, 12);
+            r.addView(t, tp);
+            r.addView(Ui.text(this, "›", 20, Ui.TEXT_HINT));
+            list.addView(r);
+            list.addView(Ui.divider(this));
+        }
+        return sv;
+    }
+}

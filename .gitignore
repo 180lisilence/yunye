@@ -1,0 +1,9 @@
+# build 中间产物与签名文件不入库
+out/
+*.apk
+*.idsig
+*.keystore
+*.jks
+update/
+.themes/
+*.log

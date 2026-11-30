@@ -1,0 +1,123 @@
+package com.qqstyle.im.ui;
+
+import android.content.Context;
+import android.graphics.Color;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/** 列表行 / 分组头 / 设置行等公共布局拼装。 */
+public final class Widgets {
+
+    private Widgets() {}
+
+    public static LinearLayout row(Context c) {
+        LinearLayout r = new LinearLayout(c);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setBackgroundColor(Ui.CARD_BG);
+        r.setPadding(Ui.dp(c, 14), 0, Ui.dp(c, 14), 0);
+        r.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, Ui.SETTING_ROW_H)));
+        return r;
+    }
+
+    /** 圆角方形彩色图标底，内含白色线性图标。 */
+    public static LinearLayout iconBox(Context c, int icoType, int bgColor, int sizeDp) {
+        LinearLayout box = new LinearLayout(c);
+        box.setGravity(Gravity.CENTER);
+        int s = Ui.dp(c, sizeDp);
+        box.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+        box.setBackground(Ui.round(bgColor, Ui.dp(c, sizeDp / 5f)));
+        box.addView(new Ui.Ico(c, icoType, Ui.dp(c, sizeDp - 14)).tint(Color.WHITE));
+        return box;
+    }
+
+    /** 灰色分组标题（联系人字母分组 / 设置分段）。 */
+    public static TextView section(Context c, String text) {
+        TextView t = Ui.text(c, text, 13, Ui.TEXT_SUB);
+        t.setPadding(Ui.dp(c, 16), Ui.dp(c, 10), Ui.dp(c, 16), Ui.dp(c, 6));
+        return t;
+    }
+
+    public static LinearLayout.LayoutParams wrap(int w, int h) {
+        return new LinearLayout.LayoutParams(w, h);
+    }
+
+    /** 通用设置行：彩色图标 + 标题 + 右侧值 + 箭头。 */
+    public static LinearLayout settingRow(Context c, int icoType, int color, String title,
+                                          String value, View.OnClickListener onClick) {
+        LinearLayout r = row(c);
+        r.addView(iconBox(c, icoType, color, 30));
+        TextView t = Ui.text(c, title, 15, Ui.TEXT_MAIN);
+        LinearLayout.LayoutParams tp = Ui.lpw(1);
+        tp.leftMargin = Ui.dp(c, 12);
+        r.addView(t, tp);
+        if (value != null) r.addView(Ui.text(c, value, 13, Ui.TEXT_SUB));
+        TextView arrow = Ui.text(c, "›", 20, Ui.TEXT_HINT);
+        arrow.setPadding(Ui.dp(c, 6), 0, 0, 0);
+        r.addView(arrow);
+        if (onClick != null) r.setOnClickListener(onClick);
+        return r;
+    }
+
+    private static TextView timeText(Context c, String time) {
+        TextView t = Ui.text(c, time, 11.5f, Ui.TEXT_HINT);
+        t.setSingleLine(true);
+        t.setGravity(Gravity.RIGHT);
+        t.setMinWidth(Ui.dp(c, 68));
+        return t;
+    }
+
+    /** 消息列表项：头像 + 名称/预览 + 时间/未读。 */
+    public static LinearLayout convRow(Context c, String name, String preview, String time,
+                                       int unread, int color, boolean group, View.OnClickListener onClick) {
+        LinearLayout r = new LinearLayout(c);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setBackgroundColor(Ui.CARD_BG);
+        r.setPadding(Ui.dp(c, 14), Ui.dp(c, 9), Ui.dp(c, 14), Ui.dp(c, 9));
+        r.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, Ui.CONV_ROW_H)));
+        r.addView(new Ui.Avatar(c, name, color, Ui.dp(c, 46), group));
+
+        LinearLayout mid = new LinearLayout(c);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams mp = Ui.lpw(1);
+        mp.leftMargin = Ui.dp(c, 12);
+        TextView n = Ui.text(c, name, 16, Ui.TEXT_MAIN);
+        n.setSingleLine(true);
+        n.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView p = Ui.text(c, preview, 13, Ui.TEXT_SUB);
+        p.setSingleLine(true);
+        p.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        mid.addView(n);
+        LinearLayout.LayoutParams pp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pp.topMargin = Ui.dp(c, 4);
+        mid.addView(p, pp);
+        r.addView(mid, mp);
+
+        LinearLayout right = new LinearLayout(c);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setGravity(Gravity.RIGHT);
+        right.setMinimumWidth(Ui.dp(c, 68));
+        right.addView(timeText(c, time));
+        if (unread > 0) {
+            TextView b = Ui.text(c, unread > 99 ? "99+" : String.valueOf(unread), 11, Color.WHITE);
+            b.setGravity(Gravity.CENTER);
+            b.setBackground(Ui.round(Ui.UNREAD, Ui.dp(c, 9)));
+            b.setMinWidth(Ui.dp(c, 18));
+            b.setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 4), 0);
+            LinearLayout.LayoutParams bp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(c, 18));
+            bp.topMargin = Ui.dp(c, 6);
+            bp.gravity = Gravity.RIGHT;
+            right.addView(b, bp);
+        }
+        LinearLayout.LayoutParams rp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rp.leftMargin = Ui.dp(c, 8);
+        r.addView(right, rp);
+        if (onClick != null) r.setOnClickListener(onClick);
+        return r;
+    }
+}
+
