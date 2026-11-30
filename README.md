@@ -1,4 +1,4 @@
-# 云烨（YunYe）1.6.0
+# 云烨（YunYe）1.8.0
 
 Android 原生即时通讯客户端，UI 由代码绘制（无图片资源），**零第三方依赖、零 Gradle**，直接用 build-tools 离线产出 APK。
 
@@ -51,6 +51,8 @@ tools/pub-update.ps1     # 一键改版本 → 构建 → 打更新包 → adb �
 | 1.4.0 | 更新弹窗补系统安装步骤提示 |
 | 1.5.0 | 品牌更名「云烨」、更新改走线上服务器 |
 | 1.6.0 | 启动静默检查线上更新、下载进度、服务器分发目录 |
+| 1.7.0 | 个人资料统一为「云烨用户 / 云烨号」，更新通道稳定 |
+| 1.8.0 | 第一批真实功能：账号体系、SQLite 消息存储、真实会话与未读、长轮询实时收发、已读回执 |
 
 ## 主题包
 
@@ -76,6 +78,34 @@ sunset.zip
 
 导入后写入 `filesDir/themes/<id>/`，卸载即清理；内置预设不可删除。
 
+
+## 1.8.0 第一批功能（真实链路）
+
+| 能力 | 实现 |
+| --- | --- |
+| 账号体系 | 注册 / 登录 / token 持久化 / 自动登录；密码 `sha256("yunye:"+pass)` 存库 |
+| 消息存储 | 客户端 `SQLite`（`data/Db.java`：convs + msgs 两表），服务端 `better-sqlite3`（/www/wwwroot/yunye-api/data/yunye.db） |
+| 真实会话列表 | 最后一条消息、未读数、时间排序全部来自服务端；打开会话即回执已读；点「消息」页签批量清零 |
+| 实时通道 | 客户端长轮询 `GET /api/poll`（服务端挂起 25s，来消息即返回，实测 1~3s 上屏）；服务端同时提供 WebSocket `/yunye/ws` 备用 |
+
+演示账号（服务端已种子）：`yunye / 123456`（云烨用户）、`zhang / 123456`（张宇航）、`mama / 123456`（妈妈）、`chenchen / 123456`（陈晨）。三人群「云烨 团队」与两条单聊自带历史消息。
+
+API（`https://lizyi.asia/yunye/api/`，除 register/login 外都要 `Authorization: Bearer <token>`）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | register | 注册，返回 token |
+| POST | login | 登录，返回 token |
+| GET | conversations | 会话列表（含 last / unread / members） |
+| GET | messages?conv=&before=&limit= | 拉历史消息 |
+| POST | messages | 发消息 `{conv, body, clientId}`，clientId 去重 |
+| POST | read | 已读回执 `{conv, lastId}` |
+| GET | poll?since= | 长轮询新消息 |
+| GET | users?q= | 搜索用户 |
+| POST | direct | 打开单聊会话 |
+| GET | health | 健康检查 |
+
+启动参数登录（便于自动化/桌面快捷方式）：`am start -n com.qqstyle.im/.SplashActivity --es account <账号> --es password <密码>`，启动页后台直接登录并进主页。
 ## 在线更新
 
 1. 服务端目录 `https://lizyi.asia/yunye/`：

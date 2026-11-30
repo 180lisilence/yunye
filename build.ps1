@@ -47,9 +47,9 @@ if (-not (Test-Path $ks)) {
     if ($LASTEXITCODE -ne 0) { throw 'keytool 失败' }
 }
 & "$bt\apksigner.bat" sign --ks $ks --ks-pass pass:qqstyle123 --key-pass pass:qqstyle123 --ks-key-alias qqstyle `
-    --out (Join-Path $root 'YunYe-1.7.0.apk') (Join-Path $out 'aligned.apk')
+    --out (Join-Path $root 'YunYe-1.8.0.apk') (Join-Path $out 'aligned.apk')
 if ($LASTEXITCODE -ne 0) { throw 'apksigner 失败' }
-& "$bt\apksigner.bat" verify --print-certs (Join-Path $root 'YunYe-1.7.0.apk') 2>&1 | Select-Object -First 8
+& "$bt\apksigner.bat" verify --print-certs (Join-Path $root 'YunYe-1.8.0.apk') 2>&1 | Select-Object -First 8
 
-$apk = Join-Path $root 'YunYe-1.7.0.apk'
+$apk = Join-Path $root 'YunYe-1.8.0.apk'
 Write-Host ("BUILD OK -> {0}  {1:N0} bytes" -f $apk, (Get-Item $apk).Length)

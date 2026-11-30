@@ -14,6 +14,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.qqstyle.im.data.Demo;
+import com.qqstyle.im.data.Store;
 import com.qqstyle.im.ui.Ui;
 import com.qqstyle.im.ui.ThemeManager;
 import com.qqstyle.im.ui.Widgets;
@@ -23,7 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** 主界面：左上头像（点开左侧抽屉）、消息/联系人/动态三页签、会话未读与页签总红点。 */
-public class HomeActivity extends Activity {
+public class HomeActivity extends Activity implements Store.Listener {
 
     private final List<View> pages = new ArrayList<View>();
     private final List<Ui.Ico> tabIcos = new ArrayList<Ui.Ico>();
@@ -35,11 +36,14 @@ public class HomeActivity extends Activity {
     private View scrim;
     private LinearLayout drawer;
     private boolean drawerOpen = false;
+    private Store store;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
         getWindow().setStatusBarColor(Ui.BLUE);
+        store = Store.get(this);
+        store.addListener(this);
 
         rootLayer = new FrameLayout(this);
         rootLayer.setBackgroundColor(Ui.PAGE_BG);
@@ -141,9 +145,9 @@ public class HomeActivity extends Activity {
 
             item.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    if (idx == 0 && Demo.totalUnread() > 0) {
+                    if (idx == 0 && store.totalUnread() > 0) {
                         // 点消息页签 = 批量清除所有会话红点（QQ 行为）
-                        Demo.clearAllUnread();
+                        store.clearAllUnread();
                         renderConvs();
                         refreshBadges();
                         Toast.makeText(HomeActivity.this, "已清除全部未读", Toast.LENGTH_SHORT).show();
@@ -185,6 +189,7 @@ public class HomeActivity extends Activity {
         // 启动后静默检查一次线上更新，有新版本才弹框
         Updater.check(this, false);
 
+        store.boot();
         renderConvs();
         refreshBadges();
         select(0);
@@ -298,7 +303,7 @@ public class HomeActivity extends Activity {
     }
 
     private void refreshBadges() {
-        int total = Demo.totalUnread();
+        int total = store.totalUnread();
         TextView b = tabBadges.get(0);
         if (total > 0) {
             b.setText(total > 99 ? "99+" : String.valueOf(total));
@@ -345,23 +350,43 @@ public class HomeActivity extends Activity {
     private void renderConvs() {
         if (msgList == null) return;
         msgList.removeAllViews();
-        List<Demo.Conv> convs = Demo.convs();
+        List<Store.Conv> convs = store.convs();
         for (int i = 0; i < convs.size(); i++) {
-            final int idx = i;
-            final Demo.Conv c = convs.get(i);
-            View r = Widgets.convRow(this, c.name, c.preview(), c.time, c.unread, c.color, c.group,
+            final Store.Conv c = convs.get(i);
+            View r = Widgets.convRow(this, c.name, c.preview(), c.time(), c.unread, c.color, c.group,
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
-                            c.unread = 0;
-                            refreshBadges();
+                            store.markRead(c.id);
                             Intent it = new Intent(HomeActivity.this, ChatActivity.class);
-                            it.putExtra("index", idx);
+                            it.putExtra("convId", c.id);
+                            it.putExtra("name", c.name);
+                            it.putExtra("color", c.color);
+                            it.putExtra("group", c.group);
                             startActivity(it);
+                            refreshBadges();
                         }
                     });
             msgList.addView(r);
             msgList.addView(Ui.divider(this));
         }
+    }
+
+    /* ---------------- Store.Listener ---------------- */
+
+    @Override public void onConvsChanged() {
+        renderConvs();
+        refreshBadges();
+    }
+
+    @Override public void onNewMessages(List<Store.Msg> msgs) { }
+
+    @Override public void onSyncError(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        if (store != null) store.removeListener(this);
     }
 
     // ---------------- 联系人页 ----------------

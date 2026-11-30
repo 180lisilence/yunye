@@ -15,36 +15,41 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.qqstyle.im.data.Demo;
+import com.qqstyle.im.data.Db;
+import com.qqstyle.im.data.Store;
 import com.qqstyle.im.ui.Ui;
 import com.qqstyle.im.ui.ThemeManager;
 
-/** 聊天页：与列表共用同一份会话数据，发出的消息会回写预览与时间。 */
-public class ChatActivity extends Activity {
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/** 聊天页：消息来自 SQLite，收发改走服务端，长轮询推来的新消息实时上屏。 */
+public class ChatActivity extends Activity implements Store.Listener {
 
     private LinearLayout msgBox;
     private ScrollView sv;
     private EditText input;
     private TextView send;
-    private Demo.Conv conv;
+    private long convId;
     private String name = "好友";
     private int color = 0xFF12B7F5;
-    private int myColor = 0xFF3B7BFF;
+    private boolean group;
+    private Store store;
+    private long renderedMax = 0;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
         getWindow().setStatusBarColor(Ui.BLUE);
 
-        int idx = getIntent().getIntExtra("index", -1);
-        if (idx >= 0 && idx < Demo.convs().size()) {
-            conv = Demo.convs().get(idx);
-        }
-        if (conv != null) {
-            conv.unread = 0;
-            name = conv.name;
-            color = conv.color;
-        }
+        store = Store.get(this);
+        convId = getIntent().getLongExtra("convId", 0);
+        name = getIntent().getStringExtra("name");
+        if (name == null) name = "好友";
+        color = getIntent().getIntExtra("color", 0xFF12B7F5);
+        group = getIntent().getBooleanExtra("group", false);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -118,20 +123,19 @@ public class ChatActivity extends Activity {
             @Override public void onClick(View v) {
                 String t = input.getText().toString().trim();
                 if (t.length() == 0) return;
-                if (conv != null) conv.append(new Demo.Msg(true, t));
-                addBubble(t, true);
+                store.send(convId, t);
                 input.setText("");
             }
         });
 
         emoji.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                Toast.makeText(ChatActivity.this, "表情面板（骨架示意）", Toast.LENGTH_SHORT).show();
+                Toast.makeText(ChatActivity.this, "表情面板（下一批）", Toast.LENGTH_SHORT).show();
             }
         });
         plus.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                Toast.makeText(ChatActivity.this, "更多功能（骨架示意）", Toast.LENGTH_SHORT).show();
+                Toast.makeText(ChatActivity.this, "更多功能（下一批）", Toast.LENGTH_SHORT).show();
             }
         });
         more.setOnClickListener(new View.OnClickListener() {
@@ -143,12 +147,39 @@ public class ChatActivity extends Activity {
             }
         });
 
-        if (conv != null && !conv.msgs.isEmpty()) {
-            addTimeHeader("今天 10:24");
-            for (Demo.Msg m : conv.msgs) addBubble(m.text, m.mine);
-        }
-
         setContentView(root);
+
+        store.setActiveConv(convId);
+        store.markRead(convId);
+        store.addListener(this);
+        renderHistory();
+    }
+
+    /** 首次打开：从库中取最近 60 条上屏。 */
+    private void renderHistory() {
+        List<Store.Msg> msgs = Db.get(this).loadMsgs(convId, 60);
+        msgBox.removeAllViews();
+        renderedMax = 0;
+        if (msgs.isEmpty()) {
+            addTimeHeader("会话已建立，发条消息试试");
+            return;
+        }
+        long lastAt = msgs.get(0).at;
+        for (Store.Msg m : msgs) {
+            if (m.at - lastAt > 6 * 60 * 1000L) addTimeHeader(dayOf(m.at));
+            lastAt = m.at;
+            addBubble(m);
+            if (m.id > renderedMax) renderedMax = m.id;
+        }
+        sv.post(new Runnable() {
+            @Override public void run() { sv.fullScroll(View.FOCUS_DOWN); }
+        });
+    }
+
+    private String dayOf(long at) {
+        SimpleDateFormat f = new SimpleDateFormat("HH:mm", Locale.CHINA);
+        SimpleDateFormat df = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA);
+        return System.currentTimeMillis() - at < 86400000L ? "今天 " + f.format(new Date(at)) : df.format(new Date(at));
     }
 
     private void addTimeHeader(String text) {
@@ -160,26 +191,26 @@ public class ChatActivity extends Activity {
         msgBox.addView(time, tp);
     }
 
-    private void addBubble(String text, boolean mine) {
-        if (msgBox.getChildCount() == 0) addTimeHeader("今天 10:24");
-
+    private void addBubble(Store.Msg m) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(mine ? Gravity.RIGHT : Gravity.LEFT);
+        row.setGravity(m.mine ? Gravity.RIGHT : Gravity.LEFT);
         LinearLayout.LayoutParams rp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rp.topMargin = Ui.dp(this, 8);
         row.setLayoutParams(rp);
 
-        Ui.Avatar av = new Ui.Avatar(this, mine ? "我" : name, mine ? myColor : color, Ui.dp(this, 38));
-        TextView body = Ui.text(this, text, 15, mine ? Ui.MY_BUBBLE_TEXT : Ui.OTHER_BUBBLE_TEXT);
+        String who = m.mine ? "我" : (m.senderName != null && m.senderName.length() > 0 ? m.senderName : name);
+        int ac = m.mine ? 0xFF3B7BFF : color;
+        Ui.Avatar av = new Ui.Avatar(this, who, ac, Ui.dp(this, 38), !m.mine && group);
+        TextView body = Ui.text(this, m.body, 15, m.mine ? Ui.MY_BUBBLE_TEXT : Ui.OTHER_BUBBLE_TEXT);
         body.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 9));
         body.setMaxWidth(Ui.dp(this, 252));
-        body.setBackground(Ui.round(mine ? Ui.MY_BUBBLE : Ui.OTHER_BUBBLE, Ui.dp(this, Ui.BUBBLE_RADIUS)));
+        body.setBackground(Ui.round(m.mine ? Ui.MY_BUBBLE : Ui.OTHER_BUBBLE, Ui.dp(this, Ui.BUBBLE_RADIUS)));
         LinearLayout.LayoutParams bp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bp.leftMargin = Ui.dp(this, 8);
         bp.rightMargin = Ui.dp(this, 8);
 
-        if (mine) {
+        if (m.mine) {
             row.addView(body, bp);
             row.addView(av);
         } else {
@@ -187,9 +218,38 @@ public class ChatActivity extends Activity {
             row.addView(body, bp);
         }
         msgBox.addView(row);
+        if (m.id > renderedMax) renderedMax = m.id;
 
         sv.post(new Runnable() {
             @Override public void run() { sv.fullScroll(View.FOCUS_DOWN); }
         });
+    }
+
+    /* ---------------- Store.Listener ---------------- */
+
+    @Override public void onConvsChanged() { }
+
+    @Override public void onNewMessages(List<Store.Msg> msgs) {
+        boolean appended = false;
+        for (Store.Msg m : msgs) {
+            if (m.conv != convId) continue;
+            if (m.id > 0 && m.id == renderedMax) continue;
+            addBubble(m);
+            appended = true;
+        }
+        if (appended) store.markRead(convId);
+    }
+
+    @Override public void onSyncError(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        if (store != null) {
+            store.removeListener(this);
+            store.setActiveConv(0);
+            store.markRead(convId);
+        }
     }
 }
