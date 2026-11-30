@@ -35,6 +35,16 @@ public final class Db extends SQLiteOpenHelper {
 
     @Override public void onUpgrade(SQLiteDatabase db, int o, int n) { }
 
+    @Override public void onOpen(SQLiteDatabase db) {
+        super.onOpen(db);
+        // 历史遗留的乐观消息（id 为负数）在启动时清掉，避免与服务器回执重复
+        try { db.delete("msgs", "id < 0", null); } catch (Exception ignored) { }
+    }
+
+    public void deleteMsg(long id) {
+        getWritableDatabase().delete("msgs", "id=?", new String[]{String.valueOf(id)});
+    }
+
     /* ---------------- 会话 ---------------- */
 
     public void upsertConv(Store.Conv c) {

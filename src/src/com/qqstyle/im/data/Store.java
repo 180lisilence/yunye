@@ -319,6 +319,7 @@ public final class Store {
                 try {
                     JSONObject o = Api.send(ctx, conv, body, clientId);
                     Msg real = Msg.parse(o.getJSONObject("message"));
+                    db.deleteMsg(optimistic.id);   // 用服务器回执替换本地乐观消息，避免一条发两次
                     db.insertMsg(real);
                     synchronized (convs) {
                         Conv c = byId(conv);

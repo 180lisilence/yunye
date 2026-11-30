@@ -38,6 +38,8 @@ public class ChatActivity extends Activity implements Store.Listener {
     private boolean group;
     private Store store;
     private long renderedMax = 0;
+    /** 已上屏但还没收到服务器回执的本地消息：正文 + 时间，用于回执去重。 */
+    private final java.util.List<String[]> pending = new java.util.ArrayList<String[]>();
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -123,6 +125,7 @@ public class ChatActivity extends Activity implements Store.Listener {
             @Override public void onClick(View v) {
                 String t = input.getText().toString().trim();
                 if (t.length() == 0) return;
+                pending.add(new String[]{t, String.valueOf(System.currentTimeMillis())});
                 store.send(convId, t);
                 input.setText("");
             }
@@ -233,11 +236,34 @@ public class ChatActivity extends Activity implements Store.Listener {
         boolean appended = false;
         for (Store.Msg m : msgs) {
             if (m.conv != convId) continue;
-            if (m.id > 0 && m.id == renderedMax) continue;
+            if (m.id < 0) {
+                // 本地乐观消息，正常上屏
+                addBubble(m);
+                appended = true;
+                continue;
+            }
+            if (m.id == renderedMax) continue;
+            if (m.mine && consumePending(m.body, m.at)) {
+                // 服务器回执：气泡已经显示过，只更新已读位置，不再插一条
+                if (m.id > renderedMax) renderedMax = m.id;
+                continue;
+            }
             addBubble(m);
             appended = true;
         }
         if (appended) store.markRead(convId);
+    }
+
+    /** 回执与本地那条对上就消耗掉，防止同一条消息出现两次。 */
+    private boolean consumePending(String body, long at) {
+        for (int i = 0; i < pending.size(); i++) {
+            String[] p = pending.get(i);
+            if (body.equals(p[0]) && Math.abs(at - Long.parseLong(p[1])) < 120000L) {
+                pending.remove(i);
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override public void onSyncError(String msg) {
