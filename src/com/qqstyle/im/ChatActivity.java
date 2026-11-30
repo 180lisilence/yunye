@@ -585,6 +585,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         List<String> items = new ArrayList<String>();
         if (m.kind != null && m.kind.equals("text")) items.add("复制");
         if (canRecall) items.add("撤回");
+        items.add("收藏");
         items.add("引用回复");
         items.add("删除");
         final String[] arr = items.toArray(new String[0]);
@@ -601,6 +602,9 @@ public class ChatActivity extends Activity implements Store.Listener {
                     Db.get(ChatActivity.this).insertMsg(m);
                     renderHistory();
                     Toast.makeText(ChatActivity.this, "已撤回", Toast.LENGTH_SHORT).show();
+                } else if (act.equals("收藏")) {
+                    store.addFav(m);
+                    Toast.makeText(ChatActivity.this, "已收藏，可在「我的收藏」查看", Toast.LENGTH_SHORT).show();
                 } else if (act.equals("引用回复")) {
                     input.setText("「" + whoName(m) + "：" + m.preview() + "」\n");
                     input.setSelection(input.getText().length());

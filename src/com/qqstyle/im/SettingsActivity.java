@@ -77,7 +77,7 @@ public class SettingsActivity extends Activity {
         list.addView(Ui.space(this, 8));
 
         list.addView(Widgets.section(this, "账号"));
-        list.addView(Widgets.settingRow(this, Ui.Ico.LOCK, 0xFF12B7F5, "修改密码 / 昵称", "个人资料", new View.OnClickListener() {
+        list.addView(Widgets.settingRow(this, Ui.Ico.LOCK, 0xFF12B7F5, "修改密码 / 昵称", null, new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(new Intent(SettingsActivity.this, ProfileActivity.class)); }
         }));
         list.addView(Ui.divider(this));
@@ -116,11 +116,11 @@ public class SettingsActivity extends Activity {
             @Override public void onClick(View v) { confirmClearAll(); }
         }));
         list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.BELL, 0xFFFF7A45, "检查更新", "当前 " + Updater.currentVersion(this), new View.OnClickListener() {
+        list.addView(Widgets.settingRow(this, Ui.Ico.REFRESH, 0xFF2F7DD1, "检查更新", "当前 " + Updater.currentVersion(this), new View.OnClickListener() {
             @Override public void onClick(View v) { Updater.check(SettingsActivity.this, true); }
         }));
         list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.INFO, 0xFF6C7BFF, "关于 云烨", "v" + Updater.currentVersion(this), new View.OnClickListener() {
+        list.addView(Widgets.settingRow(this, Ui.Ico.INFO_CIRCLE, 0xFF2F7DD1, "关于 云烨", "v" + Updater.currentVersion(this), new View.OnClickListener() {
             @Override public void onClick(View v) {
                 new AlertDialog.Builder(SettingsActivity.this).setTitle("云烨 v" + Updater.currentVersion(SettingsActivity.this))
                         .setMessage("一个自建即时通讯客户端。\n服务端 Node + SQLite，支持多设备登录、图片/文件/语音消息、群聊、动态与主题包。")

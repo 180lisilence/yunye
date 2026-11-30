@@ -70,6 +70,11 @@ public class MomentsActivity extends Activity {
         root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(root);
         load();
+        if (getIntent().getBooleanExtra("compose", false)) {
+            ui.postDelayed(new Runnable() {
+                @Override public void run() { compose(); }
+            }, 400);
+        }
     }
 
     private void load() {

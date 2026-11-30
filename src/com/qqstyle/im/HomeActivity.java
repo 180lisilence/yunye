@@ -239,15 +239,26 @@ public class HomeActivity extends Activity implements Store.Listener {
         head.setOrientation(LinearLayout.VERTICAL);
         head.setBackgroundColor(Ui.BLUE);
         head.setPadding(Ui.dp(this, 20), Ui.dp(this, 34), Ui.dp(this, 20), Ui.dp(this, 20));
-        head.addView(new Ui.Avatar(this, "我", 0xFF3B7BFF, Ui.dp(this, 64)));
-        TextView n = Ui.boldText(this, "云烨用户", 18, Color.WHITE);
+        head.addView(new Ui.Avatar(this, Api.nickname(this), Api.color(this), Ui.dp(this, 64)));
+        TextView n = Ui.boldText(this, Api.nickname(this), 19, Color.WHITE);
         LinearLayout.LayoutParams np = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         np.topMargin = Ui.dp(this, 12);
         head.addView(n, np);
-        TextView q = Ui.text(this, "云烨号：100086 · LV.8", 12, 0xCCFFFFFF);
+        LinearLayout qRow = new LinearLayout(this);
+        qRow.setOrientation(LinearLayout.HORIZONTAL);
+        qRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView q = Ui.text(this, "云烨号：" + Api.account(this), 12, 0xE6FFFFFF);
+        qRow.addView(q);
+        TextView lv = Ui.boldText(this, "LV.8", 10, 0xFF17324D);
+        lv.setGravity(Gravity.CENTER);
+        lv.setBackground(Ui.round(0xFFFFE08A, Ui.dp(this, 7)));
+        lv.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
+        LinearLayout.LayoutParams lvp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 16));
+        lvp.leftMargin = Ui.dp(this, 8);
+        qRow.addView(lv, lvp);
         LinearLayout.LayoutParams qp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         qp.topMargin = Ui.dp(this, 4);
-        head.addView(q, qp);
+        head.addView(qRow, qp);
         d.addView(head);
 
         View.OnClickListener open = new View.OnClickListener() {
@@ -256,27 +267,42 @@ public class HomeActivity extends Activity implements Store.Listener {
                 startActivity(new Intent(HomeActivity.this, SettingsActivity.class));
             }
         };
-        d.addView(Widgets.settingRow(this, Ui.Ico.CONTACT, 0xFF12B7F5, "个人信息", null, open));
+        d.addView(Widgets.settingRow(this, Ui.Ico.CONTACT, 0xFF12B7F5, "个人信息", null,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        toggleDrawer();
+                        startActivity(new Intent(HomeActivity.this, ProfileActivity.class));
+                    }
+                }));
         d.addView(Ui.divider(this));
         d.addView(Widgets.settingRow(this, Ui.Ico.STAR, 0xFFFFC94D, "我的收藏", null,
                 new View.OnClickListener() {
-                    @Override public void onClick(View v) { toast("我的收藏（骨架示意）"); }
+                    @Override public void onClick(View v) {
+                        toggleDrawer();
+                        startActivity(new Intent(HomeActivity.this, FavoritesActivity.class));
+                    }
                 }));
         d.addView(Ui.divider(this));
         d.addView(Widgets.settingRow(this, Ui.Ico.MOMENT, 0xFF6C7BFF, "空间相册", null,
                 new View.OnClickListener() {
-                    @Override public void onClick(View v) { toast("空间相册（骨架示意）"); }
+                    @Override public void onClick(View v) {
+                        toggleDrawer();
+                        startActivity(new Intent(HomeActivity.this, AlbumActivity.class));
+                    }
                 }));
         d.addView(Ui.divider(this));
         d.addView(Widgets.settingRow(this, Ui.Ico.QR, 0xFF36C5A0, "扫一扫", null,
                 new View.OnClickListener() {
-                    @Override public void onClick(View v) { toast("扫一扫（骨架示意）"); }
+                    @Override public void onClick(View v) {
+                        toggleDrawer();
+                        showMyCode();
+                    }
                 }));
         d.addView(Ui.divider(this));
         d.addView(Widgets.settingRow(this, Ui.Ico.SETTINGS, 0xFF8E7CFF, "设置", null, open));
 
         d.addView(new View(this), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        TextView v = Ui.text(this, "云烨 v" + Updater.currentVersion(this), 11, Ui.TEXT_HINT);
+        TextView v = Ui.text(this, "云烨 v" + Updater.currentVersion(this), 11.5f, Ui.TEXT_SUB);
         v.setGravity(Gravity.CENTER);
         v.setPadding(0, 0, 0, Ui.dp(this, 16));
         d.addView(v, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40)));
@@ -401,13 +427,25 @@ public class HomeActivity extends Activity implements Store.Listener {
                     });
             r.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) {
-                    String[] acts = {c.pinned ? "取消置顶" : "置顶会话", c.muted ? "关闭免打扰" : "消息免打扰", "清空聊天记录"};
+                    String[] acts = {c.pinned ? "取消置顶" : "置顶会话", c.muted ? "关闭免打扰" : "消息免打扰", "清空聊天记录", "删除会话"};
                     new android.app.AlertDialog.Builder(HomeActivity.this).setItems(acts,
                         new android.content.DialogInterface.OnClickListener() {
                             @Override public void onClick(android.content.DialogInterface d, int which) {
                                 if (which == 0) { store.setPref(c.id, !c.pinned, c.muted); renderConvs(); }
                                 else if (which == 1) { store.setPref(c.id, c.pinned, !c.muted); renderConvs(); }
-                                else { store.clearConv(c.id); renderConvs(); Toast.makeText(HomeActivity.this, "已清空聊天记录", Toast.LENGTH_SHORT).show(); }
+                                else if (which == 2) { store.clearConv(c.id); renderConvs(); Toast.makeText(HomeActivity.this, "已清空聊天记录", Toast.LENGTH_SHORT).show(); }
+                                else {
+                                    new android.app.AlertDialog.Builder(HomeActivity.this).setTitle("删除会话")
+                                        .setMessage("删除后本机不再显示该会话，聊天记录一并清除。")
+                                        .setNegativeButton("取消", null)
+                                        .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
+                                            @Override public void onClick(android.content.DialogInterface dd, int ww) {
+                                                Long cid = c.id;
+                                                store.removeConv(cid);
+                                                renderConvs();
+                                            }
+                                        }).show();
+                                }
                             }
                         }).show();
                     return true;
@@ -439,6 +477,8 @@ public class HomeActivity extends Activity implements Store.Listener {
     // ---------------- 联系人页 ----------------
     private LinearLayout friendsBox;
     private TextView newFriendBadge;
+    private org.json.JSONArray lastFriends;
+    private String letterFilter = null;
 
     private View buildContactsPage() {
         ScrollView sv = new ScrollView(this);
@@ -477,8 +517,8 @@ public class HomeActivity extends Activity implements Store.Listener {
             r.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (ql.equals("新朋友")) startActivity(new Intent(HomeActivity.this, FriendRequestsActivity.class));
-                    else if (ql.equals("群聊")) startActivity(new Intent(HomeActivity.this, CreateGroupActivity.class));
-                    else toast("设备管理（下一批）");
+                    else if (ql.equals("群聊")) startActivity(new Intent(HomeActivity.this, GroupsActivity.class));
+                    else startActivity(new Intent(HomeActivity.this, DevicesActivity.class));
                 }
             });
             list.addView(r);
@@ -489,7 +529,13 @@ public class HomeActivity extends Activity implements Store.Listener {
         friendsBox.setOrientation(LinearLayout.VERTICAL);
         list.addView(friendsBox, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         loadFriends();
-        return sv;
+
+        android.widget.FrameLayout fl = new android.widget.FrameLayout(this);
+        fl.addView(sv, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        fl.addView(buildIndexBar(), new android.widget.FrameLayout.LayoutParams(
+                Ui.dp(this, 22), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT | Gravity.CENTER_VERTICAL));
+        return fl;
     }
 
     /** 拉取真实好友并渲染；服务端同步时可能重入。 */
@@ -517,7 +563,7 @@ public class HomeActivity extends Activity implements Store.Listener {
 
     private void renderFriends(org.json.JSONArray fs) {
         friendsBox.removeAllViews();
-        TextView h = Ui.text(this, "好友", 13, Ui.TEXT_SUB);
+        TextView h = Ui.text(this, letterFilter == null ? "好友" : ("好友 · " + letterFilter), 13, Ui.TEXT_SUB);
         h.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 6));
         friendsBox.addView(h);
         if (fs == null || fs.length() == 0) {
@@ -526,12 +572,16 @@ public class HomeActivity extends Activity implements Store.Listener {
             friendsBox.addView(empty);
             return;
         }
+        lastFriends = fs;
         for (int i = 0; i < fs.length(); i++) {
             try {
                 final org.json.JSONObject f = fs.getJSONObject(i);
                 final long uid = f.optLong("id");
-                final String nm = f.optString("name");
+                final String remark = f.optString("remark", "");
+                final String nm = remark.length() > 0 ? remark : f.optString("name");
                 final int col = f.optInt("color", 0xFF12B7F5);
+                String ini = initialOf(nm, f.optString("account", ""));
+                if (letterFilter != null && !letterFilter.equals(ini)) continue;
                 LinearLayout r = Widgets.row(this);
                 r.addView(new Ui.Avatar(this, nm, col, Ui.dp(this, 42)));
                 LinearLayout mid = new LinearLayout(this);
@@ -601,36 +651,51 @@ public class HomeActivity extends Activity implements Store.Listener {
         sp.topMargin = Ui.dp(this, 3);
         mid.addView(s, sp);
         top.addView(mid, mp);
-        top.addView(Ui.text(this, "进入空间 ›", 12, Ui.BLUE));
+        TextView enter = Ui.text(this, "进入空间 ›", 12, Ui.BLUE);
+        enter.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openMoments(false); }
+        });
+        top.addView(enter);
         header.addView(top);
 
         TextView add = Ui.text(this, "记录此刻", 13, Ui.TEXT_SUB);
         add.setGravity(Gravity.CENTER);
-        add.setBackground(Ui.round(0xFFF5F5F5, Ui.dp(this, 16)));
+        add.setBackground(Ui.roundStroke(0xFFFAFAFB, Ui.dp(this, 18), 0xFFE3E3E8, Ui.dp(this, 1)));
+        add.setTextColor(Ui.TEXT_SUB);
         LinearLayout.LayoutParams addp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 34));
         addp.topMargin = Ui.dp(this, 14);
+        add.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openMoments(true); }
+        });
         header.addView(add, addp);
         list.addView(header);
         list.addView(Ui.space(this, 8));
 
-        int[] ico = {Ui.Ico.MOMENT, Ui.Ico.CAMERA, Ui.Ico.STAR, Ui.Ico.PLACE, Ui.Ico.GROUP};
-        int[] col = {0xFF12B7F5, 0xFFFF9F43, 0xFFFFC94D, 0xFF36C5A0, 0xFF6C7BFF};
-        List<String> rows = Demo.dynRows();
-        for (int i = 0; i < rows.size() && i < ico.length; i++) {
+        String[] titles = {"好友动态", "空间相册"};
+        int[] ico = {Ui.Ico.MOMENT, Ui.Ico.CAMERA};
+        int[] col = {0xFF12B7F5, 0xFFFF9F43};
+        for (int i = 0; i < titles.length; i++) {
+            final int idx = i;
             LinearLayout r = Widgets.row(this);
             r.addView(Widgets.iconBox(this, ico[i], col[i], 36));
-            TextView t = Ui.text(this, rows.get(i), 15.5f, Ui.TEXT_MAIN);
+            TextView t = Ui.text(this, titles[i], 15.5f, Ui.TEXT_MAIN);
             LinearLayout.LayoutParams tp = Ui.lpw(1);
             tp.leftMargin = Ui.dp(this, 12);
             r.addView(t, tp);
             r.addView(Ui.text(this, "›", 20, Ui.TEXT_HINT));
+            r.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (idx == 0) openMoments(false);
+                    else startActivity(new Intent(HomeActivity.this, AlbumActivity.class));
+                }
+            });
             list.addView(r);
             list.addView(Ui.divider(this));
         }
 
-        TextView go = Ui.boldText(this, "进入动态广场", 14, Color.WHITE);
+        TextView go = Ui.boldText(this, "进入动态广场", 14, Ui.BLUE);
         go.setGravity(Gravity.CENTER);
-        go.setBackgroundColor(Ui.BLUE);
+        go.setBackground(Ui.roundStroke(0x00000000, Ui.dp(this, 22), Ui.BLUE, Ui.dp(this, 1)));
         LinearLayout.LayoutParams gp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 44));
         gp.leftMargin = Ui.dp(this, 16);
         gp.rightMargin = Ui.dp(this, 16);
@@ -640,5 +705,67 @@ public class HomeActivity extends Activity implements Store.Listener {
         });
         list.addView(go, gp);
         return sv;
+    }
+    /** 打开动态；compose=true 直接弹出发布框。 */
+    private void openMoments(boolean compose) {
+        Intent i = new Intent(this, MomentsActivity.class);
+        i.putExtra("compose", compose);
+        startActivity(i);
+    }
+
+    /** 我的二维码名片（暂以云烨号展示，扫码库下一版接入）。 */
+    private void showMyCode() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(0, Ui.dp(this, 20), 0, Ui.dp(this, 10));
+        box.addView(new Ui.Avatar(this, Api.nickname(this), 0xFF3B7BFF, Ui.dp(this, 64)));
+        TextView nm = Ui.boldText(this, Api.nickname(this), 17, Ui.TEXT_MAIN);
+        nm.setPadding(0, Ui.dp(this, 10), 0, 0);
+        box.addView(nm);
+        box.addView(Ui.text(this, "云烨号：" + Api.account(this), 13, Ui.TEXT_SUB));
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("我的名片")
+                .setView(box)
+                .setPositiveButton("复制云烨号", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("yunye", Api.account(HomeActivity.this)));
+                        Toast.makeText(HomeActivity.this, "云烨号已复制", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+    /** 昵称/账号首字母（ASCII），中文归入 #。 */
+    private String initialOf(String name, String account) {
+        for (String src : new String[]{account, name}) {
+            if (src == null || src.length() == 0) continue;
+            char ch = Character.toUpperCase(src.charAt(0));
+            if (ch >= 'A' && ch <= 'Z') return String.valueOf(ch);
+        }
+        return "#";
+    }
+
+    /** 右侧 A-Z 索引条，点一下按首字母过滤，再点一次取消。 */
+    private View buildIndexBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        bar.setGravity(Gravity.CENTER);
+        String letters = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        for (int i = 0; i < letters.length(); i++) {
+            final String L = String.valueOf(letters.charAt(i));
+            TextView t = Ui.boldText(this, L, 10, Ui.TEXT_SUB);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(0, Ui.dp(this, 1), 0, Ui.dp(this, 1));
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    letterFilter = (letterFilter != null && letterFilter.equals(L)) ? null : L;
+                    if (lastFriends != null) renderFriends(lastFriends);
+                }
+            });
+            bar.addView(t);
+        }
+        return bar;
     }
 }

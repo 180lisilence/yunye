@@ -18,7 +18,7 @@ public final class Widgets {
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setBackgroundColor(Ui.CARD_BG);
-        r.setPadding(Ui.dp(c, 14), 0, Ui.dp(c, 14), 0);
+        r.setPadding(Ui.dp(c, 14), 0, Ui.dp(c, 16), 0);
         r.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, Ui.SETTING_ROW_H)));
         return r;
     }
@@ -29,14 +29,16 @@ public final class Widgets {
         box.setGravity(Gravity.CENTER);
         int s = Ui.dp(c, sizeDp);
         box.setLayoutParams(new LinearLayout.LayoutParams(s, s));
-        box.setBackground(Ui.round(bgColor, Ui.dp(c, sizeDp / 5f)));
+        int tone = Ui.blend(Ui.BLUE, bgColor, 0.18f);
+        box.setBackground(Ui.round(tone, Ui.dp(c, sizeDp / 5f)));
         box.addView(new Ui.Ico(c, icoType, Ui.dp(c, sizeDp - 14)).tint(Color.WHITE));
         return box;
     }
 
     /** 灰色分组标题（联系人字母分组 / 设置分段）。 */
     public static TextView section(Context c, String text) {
-        TextView t = Ui.text(c, text, 13, Ui.TEXT_SUB);
+        TextView t = Ui.boldText(c, text, 13, Ui.TEXT_SUB);
+        t.setLetterSpacing(0.06f);
         t.setPadding(Ui.dp(c, 16), Ui.dp(c, 10), Ui.dp(c, 16), Ui.dp(c, 6));
         return t;
     }
@@ -55,8 +57,8 @@ public final class Widgets {
         tp.leftMargin = Ui.dp(c, 12);
         r.addView(t, tp);
         if (value != null) r.addView(Ui.text(c, value, 13, Ui.TEXT_SUB));
-        TextView arrow = Ui.text(c, "›", 20, Ui.TEXT_HINT);
-        arrow.setPadding(Ui.dp(c, 6), 0, 0, 0);
+        TextView arrow = Ui.text(c, "›", 16, Ui.TEXT_HINT);
+        arrow.setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 2), 0);
         r.addView(arrow);
         if (onClick != null) r.setOnClickListener(onClick);
         return r;

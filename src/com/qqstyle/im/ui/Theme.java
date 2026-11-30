@@ -19,8 +19,8 @@ public class Theme {
     public int tabBg = 0xFFFFFFFF;
     // 文字
     public int textMain = 0xFF1A1A1A;
-    public int textSub = 0xFF8C8C8C;
-    public int textHint = 0xFFB2B2B2;
+    public int textSub = 0xFF6B6B70;
+    public int textHint = 0xFF9C9CA1;
     public int divider = 0xFFEDEDED;
     // 气泡
     public int myBubble = 0xFF12B7F5;
@@ -33,8 +33,8 @@ public class Theme {
     public int unread = 0xFFF25D5D;
     // 尺寸开关
     public int titleH = 50;
-    public int convRowH = 66;
-    public int settingRowH = 62;
+    public int convRowH = 62;
+    public int settingRowH = 56;
     public int bubbleRadius = 8;
     public boolean avatarSquare = false;
 

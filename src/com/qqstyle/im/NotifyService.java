@@ -23,6 +23,7 @@ public class NotifyService extends Service implements Store.Listener {
     public static final String CH_MSG = "yunye_msg";
     private static final int ID_ON = 1001;
     private Store store;
+    private boolean lastSound = true;
 
     public static void start(Context c) {
         try {
@@ -46,7 +47,17 @@ public class NotifyService extends Service implements Store.Listener {
             a.setShowBadge(false);
             nm.createNotificationChannel(a);
             NotificationChannel b = new NotificationChannel(CH_MSG, "新消息提醒", NotificationManager.IMPORTANCE_HIGH);
-            b.enableVibration(true);
+            lastSound = com.qqstyle.im.data.Prefs.sound(this);
+            if (lastSound) {
+                b.setSound(android.provider.Settings.System.DEFAULT_NOTIFICATION_URI,
+                        new android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                b.enableVibration(true);
+            } else {
+                b.setSound(null, null);
+                b.enableVibration(false);
+            }
             nm.createNotificationChannel(b);
         }
         Notification n = buildOngoing();
@@ -89,7 +100,28 @@ public class NotifyService extends Service implements Store.Listener {
         }
     }
 
+    private void refreshChannelIfNeeded() {
+        if (Build.VERSION.SDK_INT < 26) return;
+        boolean snd = com.qqstyle.im.data.Prefs.sound(this);
+        if (snd == lastSound) return;
+        lastSound = snd;
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        NotificationChannel b = new NotificationChannel(CH_MSG, "新消息提醒", NotificationManager.IMPORTANCE_HIGH);
+        if (snd) {
+            b.setSound(android.provider.Settings.System.DEFAULT_NOTIFICATION_URI,
+                    new android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+            b.enableVibration(true);
+        } else {
+            b.setSound(null, null);
+            b.enableVibration(false);
+        }
+        nm.createNotificationChannel(b);
+    }
+
     private void push(String title, String text, long conv) {
+        refreshChannelIfNeeded();
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         Intent i = new Intent(this, SplashActivity.class);
         i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);

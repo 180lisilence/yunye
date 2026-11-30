@@ -22,8 +22,8 @@ public final class Ui {
     public static int PAGE_BG = 0xFFF2F2F2;
     public static int CARD_BG = 0xFFFFFFFF;
     public static int TEXT_MAIN = 0xFF1A1A1A;
-    public static int TEXT_SUB = 0xFF8C8C8C;
-    public static int TEXT_HINT = 0xFFB2B2B2;
+    public static int TEXT_SUB = 0xFF6B6B70;
+    public static int TEXT_HINT = 0xFF9C9CA1;
     public static int DIVIDER = 0xFFEDEDED;
     public static int BUBBLE = 0xFFE6E6E6;
 
@@ -39,8 +39,8 @@ public final class Ui {
 
     public static float FONT_SCALE = 1f;
     public static int TITLE_H = 50;
-    public static int CONV_ROW_H = 66;
-    public static int SETTING_ROW_H = 62;
+    public static int CONV_ROW_H = 62;
+    public static int SETTING_ROW_H = 56;
     public static int BUBBLE_RADIUS = 8;
     public static boolean AVATAR_ALL_SQUARE = false;
 
@@ -89,8 +89,26 @@ public final class Ui {
         TAB_BG = 0xFF1C1C1E;
         TAB_NORMAL = 0xFF8E8E93;
     }
+    /** 颜色混合：a 为主，b 占比 0~1。 */
+    public static int blend(int a, int b, float ratio) {
+        float r = 1f - ratio;
+        int ar = (a >> 16) & 0xFF, ag = (a >> 8) & 0xFF, ab = a & 0xFF;
+        int br = (b >> 16) & 0xFF, bg2 = (b >> 8) & 0xFF, bb = b & 0xFF;
+        return 0xFF000000 | ((int) (ar * r + br * ratio) << 16)
+                | ((int) (ag * r + bg2 * ratio) << 8) | ((int) (ab * r + bb * ratio));
+    }
+
     public static int dp(Context c, float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics());
+    }
+
+    /** 描边圆角：fill + 1px 细边框，用于轻量按钮/输入框。 */
+    public static GradientDrawable roundStroke(int fill, int radiusPx, int strokeColor, int strokePx) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(radiusPx);
+        g.setStroke(strokePx, strokeColor);
+        return g;
     }
 
     public static GradientDrawable round(int color, int radiusPx) {
@@ -167,7 +185,7 @@ public final class Ui {
 
         @Override protected void onDraw(Canvas canvas) {
             int w = getWidth(), h = getHeight();
-            p.setColor(color);
+            p.setColor(blend(color, 0xFFFFFFFF, 0.55f));
             if (square) {
                 canvas.drawRoundRect(new RectF(0, 0, w, h), dp(getContext(), 6), dp(getContext(), 6), p);
             } else {
@@ -175,7 +193,7 @@ public final class Ui {
             }
             String s = name.length() > 2 ? name.substring(name.length() - 2) : name;
             if (s.length() == 0) s = "?";
-            p.setColor(Color.WHITE);
+            p.setColor(blend(color, 0xFF000000, 0.30f));
             p.setTextAlign(Paint.Align.CENTER);
             p.setTextSize(Math.min(w, h) * 0.42f);
             float cy = h / 2f - (p.descent() + p.ascent()) / 2f;
@@ -188,7 +206,7 @@ public final class Ui {
         public static final int BUBBLE = 0, CONTACT = 1, DYNAMIC = 2, SEARCH = 3, PLUS = 4,
                 MORE = 5, BACK = 6, EMOJI = 7, VOICE = 8, ADD_FRIEND = 9, GROUP = 10, DEVICE = 11,
                 SETTINGS = 12, BELL = 13, LOCK = 14, INFO = 15, QR = 16, MOMENT = 17, STAR = 18,
-                FOLDER = 19, CAMERA = 20, PLACE = 21;
+                FOLDER = 19, CAMERA = 20, PLACE = 21, REFRESH = 22, INFO_CIRCLE = 23;
 
         private final int type;
         private int tint = 0xFF333333;
@@ -396,6 +414,27 @@ public final class Ui {
                     path.quadTo(cx + 7 * u, cy - 1 * u, cx, cy + 8 * u);
                     canvas.drawPath(path, p);
                     canvas.drawCircle(cx, cy - 3 * u, 2 * u, p);
+                    break;
+                }
+                case REFRESH: {
+                    RectF arc = new RectF(cx - 8 * u, cy - 8 * u, cx + 8 * u, cy + 8 * u);
+                    canvas.drawArc(arc, -40, 260, false, p);
+                    p.setStyle(Paint.Style.FILL);
+                    path.moveTo(cx + 8 * u, cy - 8 * u);
+                    path.lineTo(cx + 11 * u, cy - 6 * u);
+                    path.lineTo(cx + 7 * u, cy - 3 * u);
+                    path.close();
+                    canvas.drawPath(path, p);
+                    p.setStyle(Paint.Style.STROKE);
+                    break;
+                }
+                case INFO_CIRCLE: {
+                    canvas.drawCircle(cx, cy, 9 * u, p);
+                    float ty = cy - 3 * u;
+                    p.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(cx, ty, 1.4f * u, p);
+                    canvas.drawRect(cx - 1.1f * u, cy - 0.5f * u, cx + 1.1f * u, cy + 6 * u, p);
+                    p.setStyle(Paint.Style.STROKE);
                     break;
                 }
                 default:
