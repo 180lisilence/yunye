@@ -182,6 +182,9 @@ public class HomeActivity extends Activity {
 
         setContentView(rootLayer);
 
+        // 启动后静默检查一次线上更新，有新版本才弹框
+        Updater.check(this, false);
+
         renderConvs();
         refreshBadges();
         select(0);

@@ -27,13 +27,13 @@ Write-Host "[1/5] manifest 版本号 -> $VersionName ($VersionCode)"
 
 # 2) build.ps1 产物名跟着版本走
 $b = [IO.File]::ReadAllText($build)
-$b = [regex]::Replace($b, 'QQStyle-[0-9.]+\.apk', "QQStyle-$VersionName.apk")
+$b = [regex]::Replace($b, 'YunYe-[0-9.]+\.apk', "YunYe-$VersionName.apk")
 [IO.File]::WriteAllText($build, $b, (New-Object Text.UTF8Encoding($false)))
 
 # 3) 构建
 & powershell -NoProfile -ExecutionPolicy Bypass -File $build 2>&1 | Select-String 'BUILD OK|失败|error'
 if ($LASTEXITCODE -ne 0) { throw '构建失败，已中止推送' }
-$apk = Join-Path $root "QQStyle-$VersionName.apk"
+$apk = Join-Path $root "YunYe-$VersionName.apk"
 if (-not (Test-Path $apk)) { throw "未找到产物 $apk" }
 
 # 4) 组装更新包
