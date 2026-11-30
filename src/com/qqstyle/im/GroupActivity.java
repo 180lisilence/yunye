@@ -1,0 +1,356 @@
+package com.qqstyle.im;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.qqstyle.im.data.Api;
+import com.qqstyle.im.ui.Ui;
+import com.qqstyle.im.ui.ThemeManager;
+import com.qqstyle.im.ui.Widgets;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** 群设置：公告、成员、邀请/移出、改名、退群。 */
+public class GroupActivity extends Activity {
+
+    private long conv;
+    private JSONObject info;
+    private LinearLayout body;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        ThemeManager.init(this);
+        getWindow().setStatusBarColor(Ui.BLUE);
+        conv = getIntent().getLongExtra("convId", 0);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Ui.PAGE_BG);
+        root.setFitsSystemWindows(true);
+        root.addView(Ui.titleBar(this, "群设置", true, null));
+
+        ScrollView sv = new ScrollView(this);
+        body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(body, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        setContentView(root);
+        load();
+    }
+
+    private void load() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    final JSONObject o = Api.groupInfo(GroupActivity.this, conv);
+                    ui.post(new Runnable() {
+                        @Override public void run() { info = o; render(); }
+                    });
+                } catch (Exception e) {
+                    final String msg = Api.friendly(e);
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            body.addView(Ui.text(GroupActivity.this, msg, 13, Ui.TEXT_HINT));
+                        }
+                    });
+                }
+            }
+        }, "yunye-ginfo").start();
+    }
+
+    private LinearLayout actionRow(String label, View.OnClickListener l) {
+        LinearLayout r = Widgets.row(this);
+        r.addView(Ui.text(this, label, 15.5f, Ui.TEXT_MAIN));
+        LinearLayout.LayoutParams tip = Ui.lpw(1);
+        r.addView(new View(this), tip);
+        r.addView(Ui.text(this, "›", 20, Ui.TEXT_HINT));
+        r.setOnClickListener(l);
+        return r;
+    }
+
+    private void render() {
+        body.removeAllViews();
+        boolean owner = info.optLong("owner") == Api.uid(this);
+        String name = info.optString("name");
+        String ann = info.optString("announce", "");
+        JSONArray mem = info.optJSONArray("members");
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.VERTICAL);
+        head.setBackgroundColor(Ui.CARD_BG);
+        head.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
+        int count = mem == null ? 0 : mem.length();
+        head.addView(new Ui.Avatar(this, name, 0xFF12B7F5, Ui.dp(this, 56), true));
+        LinearLayout nameRow = new LinearLayout(this);
+        nameRow.setOrientation(LinearLayout.HORIZONTAL);
+        nameRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView n = Ui.boldText(this, name, 18, Ui.TEXT_MAIN);
+        nameRow.addView(n);
+        if (owner) {
+            TextView ren = Ui.text(this, "  改群名", 12, Ui.BLUE);
+            ren.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
+            ren.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { editName(); }
+            });
+            nameRow.addView(ren);
+        }
+        LinearLayout.LayoutParams nrp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nrp.topMargin = Ui.dp(this, 10);
+        head.addView(nameRow, nrp);
+        TextView cnt = Ui.text(this, count + " 位成员", 12, Ui.TEXT_HINT);
+        LinearLayout.LayoutParams cp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cp.topMargin = Ui.dp(this, 4);
+        head.addView(cnt, cp);
+        body.addView(head);
+        body.addView(Ui.divider(this));
+
+        /* 公告卡 */
+        LinearLayout annBox = new LinearLayout(this);
+        annBox.setOrientation(LinearLayout.VERTICAL);
+        annBox.setBackgroundColor(Ui.CARD_BG);
+        annBox.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
+        TextView ah = Ui.text(this, "群公告" + (owner ? "（点此编辑）" : ""), 13, Ui.TEXT_SUB);
+        annBox.addView(ah);
+        TextView av = Ui.text(this, ann.length() == 0 ? "暂无公告" : ann, 14,
+                ann.length() == 0 ? Ui.TEXT_HINT : Ui.TEXT_MAIN);
+        LinearLayout.LayoutParams avp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        avp.topMargin = Ui.dp(this, 6);
+        annBox.addView(av, avp);
+        annBox.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { editAnnounce(); }
+        });
+        body.addView(annBox);
+        body.addView(Ui.space(this, 8));
+
+        if (owner) {
+            body.addView(actionRow("＋ 邀请好友入群", new View.OnClickListener() {
+                @Override public void onClick(View v) { invite(); }
+            }));
+            body.addView(Ui.divider(this));
+        }
+
+        /* 成员列表 */
+        TextView mh = Ui.text(this, "群成员（" + count + "）", 13, Ui.TEXT_SUB);
+        mh.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 6));
+        body.addView(mh);
+        if (mem != null) {
+            for (int i = 0; i < mem.length(); i++) {
+                try {
+                    final JSONObject m = mem.getJSONObject(i);
+                    final long uid = m.optLong("id");
+                    String nm = m.optString("name");
+                    LinearLayout r = Widgets.row(this);
+                    r.addView(new Ui.Avatar(this, nm, uid == Api.uid(this) ? 0xFF3B7BFF : 0xFF12B7F5, Ui.dp(this, 40)));
+                    LinearLayout mid = new LinearLayout(this);
+                    mid.setOrientation(LinearLayout.VERTICAL);
+                    mid.addView(Ui.text(this, nm + (uid == Api.uid(this) ? "（我）" : ""), 15.5f, Ui.TEXT_MAIN));
+                    mid.addView(Ui.text(this, "云烨号：" + m.optString("account")
+                            + (uid == info.optLong("owner") ? " · 群主" : ""), 11, Ui.TEXT_HINT));
+                    LinearLayout.LayoutParams tp = Ui.lpw(1);
+                    tp.leftMargin = Ui.dp(this, 12);
+                    r.addView(mid, tp);
+                    if (owner && uid != Api.uid(this)) {
+                        TextView kick = Ui.text(this, "移出", 12, Ui.UNREAD);
+                        kick.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+                        r.addView(kick);
+                        kick.setOnClickListener(new View.OnClickListener() {
+                            @Override public void onClick(View v) { confirmKick(uid, nm); }
+                        });
+                    }
+                    body.addView(r);
+                    body.addView(Ui.divider(this));
+                } catch (Exception ignored) { }
+            }
+        }
+
+        body.addView(Ui.space(this, 10));
+        LinearLayout quit = new LinearLayout(this);
+        quit.setGravity(Gravity.CENTER);
+        TextView qt = Ui.text(this, "退出群聊", 15.5f, Ui.UNREAD);
+        quit.addView(qt);
+        quit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { confirmLeave(); }
+        });
+        body.addView(quit, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
+    }
+
+    private void editName() {
+        final EditText e = new EditText(this);
+        e.setText(info.optString("name"));
+        new AlertDialog.Builder(this).setTitle("修改群名称").setView(e)
+                .setPositiveButton("保存", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        final String nm = e.getText().toString().trim();
+                        if (nm.length() == 0) return;
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                String tip;
+                                try { Api.groupRename(GroupActivity.this, conv, nm); tip = "群名已修改"; }
+                                catch (Exception ex) { tip = Api.friendly(ex); }
+                                final String t = tip;
+                                ui.post(new Runnable() {
+                                    @Override public void run() {
+                                        Toast.makeText(GroupActivity.this, t, Toast.LENGTH_SHORT).show();
+                                        load();
+                                    }
+                                });
+                            }
+                        }, "yunye-rename").start();
+                    }
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void editAnnounce() {
+        if (info.optLong("owner") != Api.uid(this)) return;
+        final EditText e = new EditText(this);
+        e.setText(info.optString("announce"));
+        new AlertDialog.Builder(this).setTitle("群公告").setView(e)
+                .setPositiveButton("发布", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        final String txt = e.getText().toString().trim();
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                String tip;
+                                try { Api.groupAnnounce(GroupActivity.this, conv, txt); tip = "公告已更新"; }
+                                catch (Exception ex) { tip = Api.friendly(ex); }
+                                final String t = tip;
+                                ui.post(new Runnable() {
+                                    @Override public void run() {
+                                        Toast.makeText(GroupActivity.this, t, Toast.LENGTH_SHORT).show();
+                                        load();
+                                    }
+                                });
+                            }
+                        }, "yunye-ann").start();
+                    }
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void invite() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    final JSONArray fs = Api.friends(GroupActivity.this);
+                    final JSONArray mem = info.optJSONArray("members");
+                    final List<Long> inGroup = new ArrayList<Long>();
+                    if (mem != null) for (int i = 0; i < mem.length(); i++) inGroup.add(Long.valueOf(mem.getJSONObject(i).optLong("id")));
+                    final List<Long> ids = new ArrayList<Long>();
+                    final List<String> names = new ArrayList<String>();
+                    for (int i = 0; i < fs.length(); i++) {
+                        JSONObject f = fs.getJSONObject(i);
+                        if (inGroup.contains(Long.valueOf(f.optLong("id")))) continue;
+                        ids.add(Long.valueOf(f.optLong("id")));
+                        names.add(f.optString("name"));
+                    }
+                    ui.post(new Runnable() {
+                        @Override public void run() { showInviteDialog(ids, names); }
+                    });
+                } catch (Exception e) {
+                    final String msg = Api.friendly(e);
+                    ui.post(new Runnable() {
+                        @Override public void run() { Toast.makeText(GroupActivity.this, msg, Toast.LENGTH_SHORT).show(); }
+                    });
+                }
+            }
+        }, "yunye-invite").start();
+    }
+
+    private void showInviteDialog(final List<Long> ids, final List<String> names) {
+        if (ids.isEmpty()) { Toast.makeText(this, "没有可邀请的好友", Toast.LENGTH_SHORT).show(); return; }
+        final boolean[] checked = new boolean[ids.size()];
+        new AlertDialog.Builder(this).setTitle("选择要邀请的好友")
+                .setMultiChoiceItems(names.toArray(new String[0]), checked,
+                        new DialogInterface.OnMultiChoiceClickListener() {
+                            @Override public void onClick(DialogInterface d, int which, boolean on) { checked[which] = on; }
+                        })
+                .setPositiveButton("邀请", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        final List<Long> pick = new ArrayList<Long>();
+                        for (int i = 0; i < checked.length; i++) if (checked[i]) pick.add(ids.get(i));
+                        if (pick.isEmpty()) return;
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                String tip;
+                                try { Api.groupInvite(GroupActivity.this, conv, pick); tip = "已发送邀请"; }
+                                catch (Exception ex) { tip = Api.friendly(ex); }
+                                final String t = tip;
+                                ui.post(new Runnable() {
+                                    @Override public void run() {
+                                        Toast.makeText(GroupActivity.this, t, Toast.LENGTH_SHORT).show();
+                                        load();
+                                    }
+                                });
+                            }
+                        }, "yunye-inv").start();
+                    }
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void confirmKick(final long uid, String nm) {
+        new AlertDialog.Builder(this).setTitle("移出成员").setMessage("确定将「" + nm + "」移出群聊？")
+                .setPositiveButton("移出", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                String tip;
+                                try { Api.groupKick(GroupActivity.this, conv, uid); tip = "已移出"; }
+                                catch (Exception ex) { tip = Api.friendly(ex); }
+                                final String t = tip;
+                                ui.post(new Runnable() {
+                                    @Override public void run() {
+                                        Toast.makeText(GroupActivity.this, t, Toast.LENGTH_SHORT).show();
+                                        load();
+                                    }
+                                });
+                            }
+                        }, "yunye-kick").start();
+                    }
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void confirmLeave() {
+        new AlertDialog.Builder(this).setTitle("退出群聊").setMessage("退出后将不再接收该群消息，确定退出？")
+                .setPositiveButton("退出", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                String tip;
+                                try {
+                                    Api.groupLeave(GroupActivity.this, conv);
+                                    tip = "已退出群聊";
+                                    ui.post(new Runnable() {
+                                        @Override public void run() {
+                                            Toast.makeText(GroupActivity.this, tip, Toast.LENGTH_SHORT).show();
+                                            finish();
+                                        }
+                                    });
+                                } catch (Exception ex) {
+                                    final String t = Api.friendly(ex);
+                                    ui.post(new Runnable() {
+                                        @Override public void run() { Toast.makeText(GroupActivity.this, t, Toast.LENGTH_SHORT).show(); }
+                                    });
+                                }
+                            }
+                        }, "yunye-leave").start();
+                    }
+                }).setNegativeButton("取消", null).show();
+    }
+}

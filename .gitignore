@@ -1,8 +1,7 @@
 out/
 *.apk
-*.idsig
 *.keystore
-*.jks
-update/
-.themes/
-*.log
+data/
+node_modules/
+*.zip
+

@@ -13,7 +13,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.qqstyle.im.data.Api;
 import com.qqstyle.im.data.Demo;
+import com.qqstyle.im.data.Store;
 import com.qqstyle.im.ui.Ui;
 import com.qqstyle.im.ui.ThemeManager;
 import com.qqstyle.im.ui.Widgets;
@@ -23,7 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** 主界面：左上头像（点开左侧抽屉）、消息/联系人/动态三页签、会话未读与页签总红点。 */
-public class HomeActivity extends Activity {
+public class HomeActivity extends Activity implements Store.Listener {
 
     private final List<View> pages = new ArrayList<View>();
     private final List<Ui.Ico> tabIcos = new ArrayList<Ui.Ico>();
@@ -35,11 +37,14 @@ public class HomeActivity extends Activity {
     private View scrim;
     private LinearLayout drawer;
     private boolean drawerOpen = false;
+    private Store store;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
         getWindow().setStatusBarColor(Ui.BLUE);
+        store = Store.get(this);
+        store.addListener(this);
 
         rootLayer = new FrameLayout(this);
         rootLayer.setBackgroundColor(Ui.PAGE_BG);
@@ -84,7 +89,17 @@ public class HomeActivity extends Activity {
         bar.addView(plus, pp);
         plus.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                Toast.makeText(HomeActivity.this, "加号菜单（骨架示意）", Toast.LENGTH_SHORT).show();
+                android.widget.PopupMenu m = new android.widget.PopupMenu(HomeActivity.this, v);
+                m.getMenu().add(0, 1, 0, "加好友");
+                m.getMenu().add(0, 2, 1, "创建群聊");
+                m.setOnMenuItemClickListener(new android.widget.PopupMenu.OnMenuItemClickListener() {
+                    @Override public boolean onMenuItemClick(android.view.MenuItem item) {
+                        if (item.getItemId() == 1) startActivity(new Intent(HomeActivity.this, AddFriendActivity.class));
+                        else startActivity(new Intent(HomeActivity.this, CreateGroupActivity.class));
+                        return true;
+                    }
+                });
+                m.show();
             }
         });
         page.addView(bar);
@@ -141,9 +156,9 @@ public class HomeActivity extends Activity {
 
             item.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    if (idx == 0 && Demo.totalUnread() > 0) {
+                    if (idx == 0 && store.totalUnread() > 0) {
                         // 点消息页签 = 批量清除所有会话红点（QQ 行为）
-                        Demo.clearAllUnread();
+                        store.clearAllUnread();
                         renderConvs();
                         refreshBadges();
                         Toast.makeText(HomeActivity.this, "已清除全部未读", Toast.LENGTH_SHORT).show();
@@ -185,17 +200,33 @@ public class HomeActivity extends Activity {
         // 启动后静默检查一次线上更新，有新版本才弹框
         Updater.check(this, false);
 
+        store.boot();
         renderConvs();
         refreshBadges();
         select(0);
+
+        // 后台常驻服务 + 通知权限（Android 13+）
+        NotifyService.start(this);
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 2001);
+        }
     }
 
     @Override protected void onResume() {
         super.onResume();
+        com.qqstyle.im.data.Foreground.enter();
         if (msgList != null) {
             renderConvs();
             refreshBadges();
         }
+        loadFriends();
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        com.qqstyle.im.data.Foreground.leave();
     }
 
     // ---------------- 抽屉 ----------------
@@ -209,11 +240,11 @@ public class HomeActivity extends Activity {
         head.setBackgroundColor(Ui.BLUE);
         head.setPadding(Ui.dp(this, 20), Ui.dp(this, 34), Ui.dp(this, 20), Ui.dp(this, 20));
         head.addView(new Ui.Avatar(this, "我", 0xFF3B7BFF, Ui.dp(this, 64)));
-        TextView n = Ui.boldText(this, "豆包用户", 18, Color.WHITE);
+        TextView n = Ui.boldText(this, "云烨用户", 18, Color.WHITE);
         LinearLayout.LayoutParams np = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         np.topMargin = Ui.dp(this, 12);
         head.addView(n, np);
-        TextView q = Ui.text(this, "QQ号：100086 · LV.8", 12, 0xCCFFFFFF);
+        TextView q = Ui.text(this, "云烨号：100086 · LV.8", 12, 0xCCFFFFFF);
         LinearLayout.LayoutParams qp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         qp.topMargin = Ui.dp(this, 4);
         head.addView(q, qp);
@@ -298,7 +329,7 @@ public class HomeActivity extends Activity {
     }
 
     private void refreshBadges() {
-        int total = Demo.totalUnread();
+        int total = store.totalUnread();
         TextView b = tabBadges.get(0);
         if (total > 0) {
             b.setText(total > 99 ? "99+" : String.valueOf(total));
@@ -345,18 +376,20 @@ public class HomeActivity extends Activity {
     private void renderConvs() {
         if (msgList == null) return;
         msgList.removeAllViews();
-        List<Demo.Conv> convs = Demo.convs();
+        List<Store.Conv> convs = store.convs();
         for (int i = 0; i < convs.size(); i++) {
-            final int idx = i;
-            final Demo.Conv c = convs.get(i);
-            View r = Widgets.convRow(this, c.name, c.preview(), c.time, c.unread, c.color, c.group,
+            final Store.Conv c = convs.get(i);
+            View r = Widgets.convRow(this, c.name, c.preview(), c.time(), c.unread, c.color, c.group,
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {
-                            c.unread = 0;
-                            refreshBadges();
+                            store.markRead(c.id);
                             Intent it = new Intent(HomeActivity.this, ChatActivity.class);
-                            it.putExtra("index", idx);
+                            it.putExtra("convId", c.id);
+                            it.putExtra("name", c.name);
+                            it.putExtra("color", c.color);
+                            it.putExtra("group", c.group);
                             startActivity(it);
+                            refreshBadges();
                         }
                     });
             msgList.addView(r);
@@ -364,7 +397,28 @@ public class HomeActivity extends Activity {
         }
     }
 
+    /* ---------------- Store.Listener ---------------- */
+
+    @Override public void onConvsChanged() {
+        renderConvs();
+        refreshBadges();
+    }
+
+    @Override public void onNewMessages(List<Store.Msg> msgs) { }
+
+    @Override public void onSyncError(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        if (store != null) store.removeListener(this);
+    }
+
     // ---------------- 联系人页 ----------------
+    private LinearLayout friendsBox;
+    private TextView newFriendBadge;
+
     private View buildContactsPage() {
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(Ui.PAGE_BG);
@@ -387,37 +441,117 @@ public class HomeActivity extends Activity {
             LinearLayout.LayoutParams tp = Ui.lpw(1);
             tp.leftMargin = Ui.dp(this, 12);
             r.addView(t, tp);
+            if (ql.equals("新朋友")) {
+                newFriendBadge = Ui.boldText(this, "0", 10, Color.WHITE);
+                newFriendBadge.setGravity(Gravity.CENTER);
+                newFriendBadge.setBackground(Ui.round(Ui.UNREAD, Ui.dp(this, 8)));
+                newFriendBadge.setMinWidth(Ui.dp(this, 18));
+                newFriendBadge.setPadding(Ui.dp(this, 5), 0, Ui.dp(this, 5), 0);
+                newFriendBadge.setVisibility(View.GONE);
+                LinearLayout.LayoutParams nbp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(this, 18));
+                nbp.rightMargin = Ui.dp(this, 6);
+                r.addView(newFriendBadge, nbp);
+            }
             r.addView(Ui.text(this, "›", 20, Ui.TEXT_HINT));
             r.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { toast(ql + "（骨架示意）"); }
+                @Override public void onClick(View v) {
+                    if (ql.equals("新朋友")) startActivity(new Intent(HomeActivity.this, FriendRequestsActivity.class));
+                    else if (ql.equals("群聊")) startActivity(new Intent(HomeActivity.this, CreateGroupActivity.class));
+                    else toast("设备管理（下一批）");
+                }
             });
             list.addView(r);
             list.addView(Ui.divider(this));
         }
 
-        String cur = "";
-        List<Demo.Contact> cs = Demo.contacts();
-        for (final Demo.Contact c : cs) {
-            if (!c.section.equals(cur)) {
-                cur = c.section;
-                TextView h = Ui.text(this, c.section, 13, Ui.TEXT_SUB);
-                h.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 6));
-                h.setBackgroundColor(Ui.PAGE_BG);
-                list.addView(h);
-            }
-            LinearLayout r = Widgets.row(this);
-            r.addView(new Ui.Avatar(this, c.name, c.color, Ui.dp(this, 42)));
-            TextView t = Ui.text(this, c.name, 16, Ui.TEXT_MAIN);
-            LinearLayout.LayoutParams tp = Ui.lpw(1);
-            tp.leftMargin = Ui.dp(this, 12);
-            r.addView(t, tp);
-            r.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { toast("打开 " + c.name + " 资料（骨架示意）"); }
-            });
-            list.addView(r);
-            list.addView(Ui.divider(this));
-        }
+        friendsBox = new LinearLayout(this);
+        friendsBox.setOrientation(LinearLayout.VERTICAL);
+        list.addView(friendsBox, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        loadFriends();
         return sv;
+    }
+
+    /** 拉取真实好友并渲染；服务端同步时可能重入。 */
+    private void loadFriends() {
+        if (friendsBox == null) return;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    final org.json.JSONArray fs = Api.friends(HomeActivity.this);
+                    final org.json.JSONObject all = Api.get("friends", Api.token(HomeActivity.this));
+                    final int pending = all.optInt("pending", 0);
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            renderFriends(fs);
+                            if (newFriendBadge != null) {
+                                newFriendBadge.setText(pending > 99 ? "99+" : String.valueOf(pending));
+                                newFriendBadge.setVisibility(pending > 0 ? View.VISIBLE : View.GONE);
+                            }
+                        }
+                    });
+                } catch (Exception ignored) { }
+            }
+        }, "yunye-friends").start();
+    }
+
+    private void renderFriends(org.json.JSONArray fs) {
+        friendsBox.removeAllViews();
+        TextView h = Ui.text(this, "好友", 13, Ui.TEXT_SUB);
+        h.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 6));
+        friendsBox.addView(h);
+        if (fs == null || fs.length() == 0) {
+            TextView empty = Ui.text(this, "还没有好友，点右上角加号搜索云烨号添加", 13, Ui.TEXT_HINT);
+            empty.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
+            friendsBox.addView(empty);
+            return;
+        }
+        for (int i = 0; i < fs.length(); i++) {
+            try {
+                final org.json.JSONObject f = fs.getJSONObject(i);
+                final long uid = f.optLong("id");
+                final String nm = f.optString("name");
+                final int col = f.optInt("color", 0xFF12B7F5);
+                LinearLayout r = Widgets.row(this);
+                r.addView(new Ui.Avatar(this, nm, col, Ui.dp(this, 42)));
+                LinearLayout mid = new LinearLayout(this);
+                mid.setOrientation(LinearLayout.VERTICAL);
+                mid.addView(Ui.text(this, nm, 16, Ui.TEXT_MAIN));
+                TextView sub = Ui.text(this, "云烨号：" + f.optString("account"), 11, Ui.TEXT_HINT);
+                LinearLayout.LayoutParams sp2 = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                sp2.topMargin = Ui.dp(this, 2);
+                mid.addView(sub, sp2);
+                LinearLayout.LayoutParams tp = Ui.lpw(1);
+                tp.leftMargin = Ui.dp(this, 12);
+                r.addView(mid, tp);
+                r.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                try {
+                                    final long conv = Api.direct(HomeActivity.this, uid);
+                                    runOnUiThread(new Runnable() {
+                                        @Override public void run() {
+                                            Intent it = new Intent(HomeActivity.this, ChatActivity.class);
+                                            it.putExtra("convId", conv);
+                                            it.putExtra("name", nm);
+                                            it.putExtra("color", col);
+                                            it.putExtra("group", false);
+                                            startActivity(it);
+                                        }
+                                    });
+                                } catch (Exception e) {
+                                    runOnUiThread(new Runnable() {
+                                        @Override public void run() { toast("打开会话失败：" + Api.friendly(e)); }
+                                    });
+                                }
+                            }
+                        }, "yunye-direct").start();
+                    }
+                });
+                friendsBox.addView(r);
+                friendsBox.addView(Ui.divider(this));
+            } catch (Exception ignored) { }
+        }
     }
 
     // ---------------- 动态页 ----------------

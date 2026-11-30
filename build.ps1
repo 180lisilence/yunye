@@ -28,8 +28,10 @@ if ($LASTEXITCODE -ne 0) { throw 'javac 失败' }
 
 Write-Host '[4/6] d8 生成 classes.dex'
 New-Item -ItemType Directory -Force -Path (Join-Path $out 'dex') | Out-Null
-$cls = Get-ChildItem (Join-Path $out 'classes') -Recurse -Filter *.class | ForEach-Object { $_.FullName }
-& "$bt\d8.bat" --release --min-api 24 --lib $aj --output (Join-Path $out 'dex') $cls 2>&1 | Out-String | Write-Host
+$jar = Join-Path $out 'classes.jar'
+if (Test-Path $jar) { Remove-Item -Force $jar }
+& "$jdk\bin\jar.exe" cf $jar -C (Join-Path $out 'classes') . 
+& "$bt\d8.bat" --release --min-api 24 --lib $aj --output (Join-Path $out 'dex') $jar 2>&1 | Out-String | Write-Host
 if ($LASTEXITCODE -ne 0) { throw 'd8 失败' }
 
 Write-Host '[5/6] 装包 + zipalign'
@@ -47,9 +49,9 @@ if (-not (Test-Path $ks)) {
     if ($LASTEXITCODE -ne 0) { throw 'keytool 失败' }
 }
 & "$bt\apksigner.bat" sign --ks $ks --ks-pass pass:qqstyle123 --key-pass pass:qqstyle123 --ks-key-alias qqstyle `
-    --out (Join-Path $root 'YunYe-1.8.2.apk') (Join-Path $out 'aligned.apk')
+    --out (Join-Path $root 'YunYe-1.9.0.apk') (Join-Path $out 'aligned.apk')
 if ($LASTEXITCODE -ne 0) { throw 'apksigner 失败' }
-& "$bt\apksigner.bat" verify --print-certs (Join-Path $root 'YunYe-1.8.2.apk') 2>&1 | Select-Object -First 8
+& "$bt\apksigner.bat" verify --print-certs (Join-Path $root 'YunYe-1.9.0.apk') 2>&1 | Select-Object -First 8
 
-$apk = Join-Path $root 'YunYe-1.8.2.apk'
+$apk = Join-Path $root 'YunYe-1.9.0.apk'
 Write-Host ("BUILD OK -> {0}  {1:N0} bytes" -f $apk, (Get-Item $apk).Length)

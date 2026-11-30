@@ -124,3 +124,11 @@ powershell -ExecutionPolicy Bypass -File E:\new-address\qq8\pub-update.ps1 -Vers
 ```
 
 随后把生成的 `update/update.apk` 与 `version.json` 上传到服务器 `/www/wwwroot/yunye/`（文件名改成 `YunYe-<version>.apk` 并同步 `version.json` 的 `apk` 字段）。
+
+## 1.9.0 第二批功能（当前版本）
+
+- 消息类型：文本 / 表情 / 图片 / 文件 / 语音。ChatActivity 里 `+` 面板选图片、文件、语音；语音点击麦克风开始、再点结束，AAC 录制后上传。
+- 上传接口 `POST /api/upload?kind=&name=`（原始字节，上限 25MB），文件落在 `/www/wwwroot/yunye/files/`，经 nginx `location ^~ /yunye/files/` 对外提供；消息表新增 media_url/media_name/media_size/media_dur。
+- 好友：`/api/friends/request|requests|accept|remove`、`/api/friends`；客户端「加好友」按云烨号搜索、「新朋友」列表一键同意、联系人页渲染真实好友并可直接开聊。
+- 群聊：`/api/groups`、`/api/groups?conv=`、`invite|kick|leave|rename|announce`；客户端「创建群聊」勾选好友建群，群设置页可改群名、发公告、邀请、移出、退群。
+- 通知：`NotifyService` 前台常驻（dataSync）+ Android 13 通知权限，界面不在前台时新消息进通知栏，点击直达会话。

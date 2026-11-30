@@ -1,0 +1,111 @@
+package com.qqstyle.im;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Build;
+import android.os.IBinder;
+
+import com.qqstyle.im.data.Api;
+import com.qqstyle.im.data.Foreground;
+import com.qqstyle.im.data.Store;
+
+import java.util.List;
+
+/** 后台常驻：保持长轮询存活，界面不在前台时把新消息推到通知栏。 */
+public class NotifyService extends Service implements Store.Listener {
+
+    public static final String CH_ON = "yunye_running";
+    public static final String CH_MSG = "yunye_msg";
+    private static final int ID_ON = 1001;
+    private Store store;
+
+    public static void start(Context c) {
+        try {
+            Intent i = new Intent(c, NotifyService.class);
+            if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i);
+            else c.startService(i);
+        } catch (Exception ignored) { }
+    }
+
+    public static void stop(Context c) {
+        try { c.stopService(new Intent(c, NotifyService.class)); } catch (Exception ignored) { }
+    }
+
+    @Override public void onCreate() {
+        super.onCreate();
+        store = Store.get(this);
+        store.addListener(this);
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            NotificationChannel a = new NotificationChannel(CH_ON, "云烨运行状态", NotificationManager.IMPORTANCE_MIN);
+            a.setShowBadge(false);
+            nm.createNotificationChannel(a);
+            NotificationChannel b = new NotificationChannel(CH_MSG, "新消息提醒", NotificationManager.IMPORTANCE_HIGH);
+            b.enableVibration(true);
+            nm.createNotificationChannel(b);
+        }
+        Notification n = buildOngoing();
+        startForeground(ID_ON, n);
+    }
+
+    private Notification buildOngoing() {
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CH_ON) : new Notification.Builder(this);
+        b.setContentTitle("云烨")
+                .setContentText("正在接收消息")
+                .setSmallIcon(android.R.drawable.ic_dialog_email)
+                .setOngoing(true)
+                .setPriority(Notification.PRIORITY_MIN);
+        return b.build();
+    }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        store.boot();
+        return START_STICKY;
+    }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
+
+    @Override public void onDestroy() {
+        if (store != null) store.removeListener(this);
+        super.onDestroy();
+    }
+
+    @Override public void onConvsChanged() { }
+
+    @Override public void onNewMessages(List<Store.Msg> msgs) {
+        if (Foreground.visible()) return;
+        for (Store.Msg m : msgs) {
+            if (m.mine || m.id < 0) continue;
+            Store.Conv c = store.byId(m.conv);
+            String title = c != null ? c.name : "云烨";
+            String text = (c != null && c.group ? m.senderName + "：" : "") + m.preview();
+            push(title, text, m.conv);
+        }
+    }
+
+    private void push(String title, String text, long conv) {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        Intent i = new Intent(this, SplashActivity.class);
+        i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        i.putExtra("convId", conv);
+        PendingIntent pi = PendingIntent.getActivity(this, (int) (conv % 1000), i,
+                PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CH_MSG) : new Notification.Builder(this);
+        b.setContentTitle(title)
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.ic_dialog_email)
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .setPriority(Notification.PRIORITY_HIGH);
+        nm.notify((int) (conv % 10000), b.build());
+    }
+
+    @Override public void onSyncError(String msg) { }
+}

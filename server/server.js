@@ -37,6 +37,22 @@ CREATE TABLE IF NOT EXISTS reads(
 `);
 
 const now = () => Date.now();
+
+/* 第二批：字段迁移（幂等） */
+const FILES_DIR = '/www/wwwroot/yunye/files';
+fs.mkdirSync(FILES_DIR, { recursive: true });
+const addCol = (table, col, type) => {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
+  if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
+};
+addCol('messages', 'media_url', 'TEXT');
+addCol('messages', 'media_name', 'TEXT');
+addCol('messages', 'media_size', 'INTEGER');
+addCol('messages', 'media_dur', 'INTEGER');
+addCol('convs', 'announce', 'TEXT');
+db.exec(`CREATE TABLE IF NOT EXISTS friendships(
+  a INTEGER NOT NULL, b INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+  created_at INTEGER NOT NULL, PRIMARY KEY(a,b));`);
 const hash = (p) => crypto.createHash('sha256').update('yunye:' + p).digest('hex');
 const token = () => crypto.randomBytes(24).toString('hex');
 
@@ -214,16 +230,23 @@ app.post('/api/messages', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const conv = Number(req.body.conv);
   const body = String(req.body.body || '').trim();
+  const kind = ['text', 'image', 'file', 'voice'].includes(String(req.body.kind)) ? String(req.body.kind) : 'text';
+  const media = req.body.media || {};
   const clientId = req.body.clientId ? String(req.body.clientId) : null;
   if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
-  if (!body) return res.status(400).json({ error: 'empty' });
+  if (!body && kind === 'text') return res.status(400).json({ error: 'empty' });
   if (body.length > 4000) return res.status(413).json({ error: 'too-long' });
+  if (kind !== 'text' && !media.url) return res.status(400).json({ error: 'no-media' });
   if (clientId) {
     const dup = db.prepare('SELECT * FROM messages WHERE sender=? AND client_id=?').get(u.uid, clientId);
     if (dup) return res.json({ message: shape(dup, u.uid), duplicate: true });
   }
-  const id = q.insMsg.run(conv, u.uid, 'text', body, clientId, now()).lastInsertRowid;
-  // 发送者自己视为已读到本条
+  const id = db.prepare(`INSERT INTO messages(conv,sender,kind,body,client_id,created_at,media_url,media_name,media_size,media_dur)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).run(conv, u.uid, kind, body, clientId, now(),
+      kind === 'text' ? null : String(media.url),
+      kind === 'text' ? null : String(media.name || ''),
+      kind === 'text' ? 0 : Number(media.size || 0),
+      Number(media.dur || 0)).lastInsertRowid;
   const cur = q.getRead.get(conv, u.uid);
   q.setRead.run(conv, u.uid, Math.max(cur ? cur.last_id : 0, Number(id)));
   const msg = shape(q.msgById.get(id), u.uid);
@@ -260,6 +283,188 @@ app.post('/api/direct', wrap((req, res) => {
   res.json({ conv: Number(id) });
 }));
 
+/* ---------------- 文件上传 ---------------- */
+app.post('/api/upload', express.raw({ type: '*/*', limit: '30mb' }), wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const kind = String(req.query.kind || 'file');
+  const name = String(req.query.name || 'file');
+  const buf = req.body;
+  if (!buf || !buf.length) return res.status(400).json({ error: 'empty' });
+  if (buf.length > 25 * 1024 * 1024) return res.status(413).json({ error: 'too-large', hint: '单个文件不能超过 25MB' });
+  const rawExt = name.includes('.') ? name.split('.').pop() : 'bin';
+  const ext = rawExt.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8) || 'bin';
+  const fn = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(FILES_DIR, fn), buf);
+  res.json({ url: `/yunye/files/${fn}`, name, size: buf.length, kind });
+}));
+
+/* ---------------- 好友 ---------------- */
+app.post('/api/friends/request', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const to = Number(req.body.to);
+  const peer = q.uid.get(to);
+  if (!peer) return res.status(404).json({ error: 'no-user' });
+  if (to === u.uid) return res.status(400).json({ error: 'self', hint: '不能加自己为好友' });
+  const rel = db.prepare('SELECT * FROM friendships WHERE (a=? AND b=?) OR (a=? AND b=?)').get(u.uid, to, to, u.uid);
+  if (rel && rel.status === 'accepted') return res.json({ ok: true, already: true });
+  if (rel && rel.status === 'pending' && rel.a === to) {
+    // 对方先申请过我，直接互加
+    db.prepare("UPDATE friendships SET status='accepted' WHERE a=? AND b=?").run(to, u.uid);
+    db.prepare('DELETE FROM friendships WHERE a=? AND b=?').run(u.uid, to);
+    return res.json({ ok: true, mutual: true });
+  }
+  db.prepare("INSERT OR REPLACE INTO friendships(a,b,status,created_at) VALUES(?,?,'pending',?)").run(u.uid, to, now());
+  res.json({ ok: true, pending: true });
+}));
+
+app.get('/api/friends/requests', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const rows = db.prepare(`SELECT f.a AS from_uid, f.created_at AS at, x.nickname AS name, x.account, x.color
+      FROM friendships f JOIN users x ON x.id=f.a WHERE f.b=? AND f.status='pending' ORDER BY f.created_at DESC`).all(u.uid);
+  res.json({ requests: rows.map(r => ({ from: r.from_uid, name: r.name, account: r.account, color: r.color, at: r.at })) });
+}));
+
+app.post('/api/friends/accept', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const from = Number(req.body.from);
+  const r = db.prepare('SELECT * FROM friendships WHERE a=? AND b=? AND status=?').get(from, u.uid, 'pending');
+  if (!r) return res.status(404).json({ error: 'no-request' });
+  db.prepare("UPDATE friendships SET status='accepted' WHERE a=? AND b=?").run(from, u.uid);
+  db.prepare('DELETE FROM friendships WHERE a=? AND b=?').run(u.uid, from);
+  res.json({ ok: true });
+}));
+
+app.post('/api/friends/remove', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const uid = Number(req.body.uid);
+  db.prepare('DELETE FROM friendships WHERE (a=? AND b=?) OR (a=? AND b=?)').run(u.uid, uid, uid, u.uid);
+  res.json({ ok: true });
+}));
+
+app.get('/api/friends', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const rows = db.prepare(`SELECT x.id, x.account, x.nickname AS name, x.color FROM friendships f
+      JOIN users x ON x.id = (CASE WHEN f.a=? THEN f.b ELSE f.a END)
+      WHERE (f.a=? OR f.b=?) AND f.status='accepted' GROUP BY x.id`).all(u.uid, u.uid, u.uid);
+  const pending = db.prepare("SELECT COUNT(*) n FROM friendships WHERE b=? AND status='pending'").get(u.uid).n;
+  res.json({ friends: rows.map(r => ({ id: r.id, account: r.account, name: r.name, color: r.color })), pending });
+}));
+
+/* ---------------- 群管理 ---------------- */
+app.post('/api/groups', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const name = String(req.body.name || '').trim() || '新群聊';
+  if (name.length > 30) return res.status(400).json({ error: 'name-long' });
+  const members = Array.isArray(req.body.members) ? req.body.members.map(Number).filter(x => q.uid.get(x)) : [];
+  const id = q.insConv.run('group', name, u.uid, -12815617, now()).lastInsertRowid;
+  q.insMember.run(id, u.uid);
+  for (const m of members) if (m !== u.uid) q.insMember.run(id, m);
+  const names = members.filter(m => m !== u.uid).map(m => q.uid.get(m).nickname);
+  if (names.length) db.prepare('INSERT INTO messages(conv,sender,kind,body,created_at) VALUES(?,?,?,?,?)')
+    .run(id, u.uid, 'text', `「${u.nickname}」创建了群聊，${names.join('、')} 加入`, now());
+  wake();
+  res.json({ conv: Number(id) });
+}));
+
+app.get('/api/groups', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const id = Number(req.query.conv);
+  if (!q.member.get(id, u.uid)) return res.status(403).json({ error: 'not-member' });
+  const c = q.conv.get(id);
+  if (!c) return res.status(404).json({ error: 'no-conv' });
+  res.json({ id: c.id, name: c.name, owner: c.owner, announce: c.announce || '', type: c.type,
+            members: q.members.all(id).map(m => ({ id: m.id, name: m.nickname, account: m.account })) });
+}));
+
+app.post('/api/groups/invite', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const conv = Number(req.body.conv);
+  const c = q.conv.get(conv);
+  if (!c) return res.status(404).json({ error: 'no-conv' });
+  if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
+  const ids = (Array.isArray(req.body.members) ? req.body.members : []).map(Number).filter(x => q.uid.get(x));
+  const added = [];
+  for (const m of ids) {
+    if (q.member.get(conv, m)) continue;
+    q.insMember.run(conv, m);
+    added.push(q.uid.get(m).nickname);
+  }
+  if (added.length) {
+    db.prepare('INSERT INTO messages(conv,sender,kind,body,created_at) VALUES(?,?,?,?,?)')
+      .run(conv, u.uid, 'text', `${added.map(n => '「' + n + '」').join('、')} 加入群聊`, now());
+    wake();
+  }
+  res.json({ ok: true, added: added.length });
+}));
+
+app.post('/api/groups/kick', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const conv = Number(req.body.conv);
+  const uid = Number(req.body.uid);
+  const c = q.conv.get(conv);
+  if (!c) return res.status(404).json({ error: 'no-conv' });
+  if (c.owner !== u.uid) return res.status(403).json({ error: 'not-owner', hint: '只有群主能移出成员' });
+  if (uid === u.uid) return res.status(400).json({ error: 'self' });
+  q.members.all(conv).forEach(() => {});
+  db.prepare('DELETE FROM conv_members WHERE conv=? AND uid=?').run(conv, uid);
+  const peer = q.uid.get(uid);
+  if (peer) {
+    db.prepare('INSERT INTO messages(conv,sender,kind,body,created_at) VALUES(?,?,?,?,?)')
+      .run(conv, u.uid, 'text', `「${peer.nickname}」被移出群聊`, now());
+    wake();
+  }
+  res.json({ ok: true });
+}));
+
+app.post('/api/groups/leave', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const conv = Number(req.body.conv);
+  const c = q.conv.get(conv);
+  if (!c) return res.status(404).json({ error: 'no-conv' });
+  db.prepare('DELETE FROM conv_members WHERE conv=? AND uid=?').run(conv, u.uid);
+  const left = db.prepare('SELECT COUNT(*) n FROM conv_members WHERE conv=?').get(conv).n;
+  if (left === 0) {
+    db.prepare('DELETE FROM convs WHERE id=?').run(conv);
+    db.prepare('DELETE FROM messages WHERE conv=?').run(conv);
+    db.prepare('DELETE FROM reads WHERE conv=?').run(conv);
+  } else {
+    if (c.owner === u.uid) {
+      const next = db.prepare('SELECT uid FROM conv_members WHERE conv=? LIMIT 1').get(conv);
+      if (next) db.prepare('UPDATE convs SET owner=? WHERE id=?').run(next.uid, conv);
+    }
+    db.prepare('INSERT INTO messages(conv,sender,kind,body,created_at) VALUES(?,?,?,?,?)')
+      .run(conv, u.uid, 'text', `「${u.nickname}」退出了群聊`, now());
+    wake();
+  }
+  res.json({ ok: true });
+}));
+
+app.post('/api/groups/rename', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const conv = Number(req.body.conv);
+  const name = String(req.body.name || '').trim();
+  const c = q.conv.get(conv);
+  if (!c) return res.status(404).json({ error: 'no-conv' });
+  if (c.owner !== u.uid) return res.status(403).json({ error: 'not-owner', hint: '只有群主能改群名' });
+  if (!name || name.length > 30) return res.status(400).json({ error: 'bad-name' });
+  db.prepare('UPDATE convs SET name=? WHERE id=?').run(name, conv);
+  db.prepare('INSERT INTO messages(conv,sender,kind,body,created_at) VALUES(?,?,?,?,?)')
+    .run(conv, u.uid, 'text', `群名改为「${name}」`, now());
+  wake();
+  res.json({ ok: true });
+}));
+
+app.post('/api/groups/announce', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const conv = Number(req.body.conv);
+  const text = String(req.body.text || '').slice(0, 500);
+  const c = q.conv.get(conv);
+  if (!c) return res.status(404).json({ error: 'no-conv' });
+  if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
+  db.prepare('UPDATE convs SET announce=? WHERE id=?').run(text, conv);
+  res.json({ ok: true });
+}));
+
 app.use((err, req, res, next) => { console.error(err); res.status(500).json({ error: 'server' }); });
 
 /* ---------------- 长轮询广播 ---------------- */
@@ -267,7 +472,9 @@ const waiters = [];
 function shape(m, uid) {
   const u = q.uid.get(m.sender) || { nickname: '未知', color: -12815617 };
   return { id: m.id, conv: m.conv, from: m.sender, fromNick: u.nickname, fromColor: u.color,
-           body: m.body, kind: m.kind, at: m.created_at, mine: m.sender === uid };
+           body: m.body, kind: m.kind, at: m.created_at, mine: m.sender === uid,
+           mediaUrl: m.media_url || null, mediaName: m.media_name || null,
+           mediaSize: m.media_size || 0, mediaDur: m.media_dur || 0 };
 }
 function wake() {
   for (const w of waiters.slice()) {

@@ -12,6 +12,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.qqstyle.im.data.Api;
+import com.qqstyle.im.data.Store;
 import com.qqstyle.im.ui.Ui;
 import com.qqstyle.im.ui.Widgets;
 import com.qqstyle.im.ui.ThemeManager;
@@ -62,8 +64,8 @@ public class SettingsActivity extends Activity {
         mid.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams mp = Ui.lpw(1);
         mp.leftMargin = Ui.dp(this, 14);
-        mid.addView(Ui.boldText(this, "豆包用户", 18, Ui.TEXT_MAIN));
-        TextView no = Ui.text(this, "QQ号：100086  等级 LV.8", 12.5f, Ui.TEXT_SUB);
+        mid.addView(Ui.boldText(this, "云烨用户", 18, Ui.TEXT_MAIN));
+        TextView no = Ui.text(this, "云烨号：100086  等级 LV.8", 12.5f, Ui.TEXT_SUB);
         LinearLayout.LayoutParams np = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         np.topMargin = Ui.dp(this, 5);
         mid.addView(no, np);
@@ -107,10 +109,22 @@ public class SettingsActivity extends Activity {
         quit.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 16));
         quit.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                Intent i = new Intent(SettingsActivity.this, LoginActivity.class);
-                i.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(i);
-                finishAffinity();
+                new android.app.AlertDialog.Builder(SettingsActivity.this)
+                        .setTitle("退出登录")
+                        .setMessage("退出后需要重新输入账号密码，本机聊天记录会保留。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("退出", new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface dlg, int which) {
+                                Store.get(SettingsActivity.this).stopPoll();
+                                NotifyService.stop(SettingsActivity.this);
+                                Api.clearSession(SettingsActivity.this);
+                                Intent i = new Intent(SettingsActivity.this, LoginActivity.class);
+                                i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                                startActivity(i);
+                                finishAffinity();
+                            }
+                        })
+                        .show();
             }
         });
         list.addView(quit);

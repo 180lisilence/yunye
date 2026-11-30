@@ -24,7 +24,7 @@ public class ProfileActivity extends Activity {
         getWindow().setStatusBarColor(Ui.BLUE);
 
         String name = getIntent().getStringExtra("name");
-        if (name == null || name.length() == 0) name = "豆包用户";
+        if (name == null || name.length() == 0) name = "云烨用户";
         int color = getIntent().getIntExtra("color", 0xFF3B7BFF);
 
         LinearLayout root = new LinearLayout(this);
