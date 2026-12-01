@@ -46,6 +46,7 @@ const addCol = (table, col, type) => {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
   if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
 };
+addCol('sessions', 'seen_at', 'INTEGER');
 addCol('messages', 'media_url', 'TEXT');
 addCol('messages', 'media_name', 'TEXT');
 addCol('messages', 'media_size', 'INTEGER');
@@ -135,12 +136,24 @@ const auth = (req) => {
   const t = h.startsWith('Bearer ') ? h.slice(7) : (req.query.t || '');
   if (!t) return null;
   const s = q.sess.get(t);
-  return s ? { token: t, uid: s.uid, nickname: s.nickname, account: s.account, color: s.color } : null;
+  if (!s) return null;
+  // 活跃续期：节流到 60 秒一次，只为「登录设备」页能显示最后活跃时间
+  const ts = now();
+  const seen = s.seen_at || s.created_at || 0;
+  if (ts - seen > 60000) {
+    try { db.prepare('UPDATE sessions SET seen_at=? WHERE token=?').run(ts, t); } catch (e) {}
+  }
+  return { token: t, uid: s.uid, nickname: s.nickname, account: s.account, color: s.color, since: s.created_at, seen };
 };
 
 const need = (req, res) => {
   const u = auth(req);
-  if (!u) { res.status(401).json({ error: 'unauthorized' }); return null; }
+  if (!u) {
+    // 区分「没带 token」与「token 已失效」：客户端据此给出不同提示，不再一律说“已被清除”
+    const hasTok = !!(req.headers.authorization || req.query.t);
+    res.status(401).json({ error: 'unauthorized', reason: hasTok ? 'session-not-found' : 'no-token' });
+    return null;
+  }
   return u;
 };
 
@@ -729,8 +742,15 @@ app.post('/api/me/password', wrap((req, res) => {
 
 app.get('/api/sessions', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
-  const rows = db.prepare('SELECT token, created_at FROM sessions WHERE uid=? ORDER BY created_at DESC').all(u.uid);
-  res.json({ sessions: rows.map(r => ({ token: r.token.slice(0, 8), at: r.created_at, current: r.token === u.token ? 1 : 0, full: r.token })) });
+  const rows = db.prepare('SELECT token, created_at, seen_at FROM sessions WHERE uid=? ORDER BY created_at DESC').all(u.uid);
+  res.json({ sessions: rows.map(r => ({ token: r.token.slice(0, 8), at: r.created_at, seen: r.seen_at || r.created_at, current: r.token === u.token ? 1 : 0, full: r.token })) });
+}));
+
+/** 登录态自检：客户端启动或 401 后调用，用来区分“会话不存在”和“没带 token”。 */
+app.get('/api/session/state', wrap((req, res) => {
+  const u = auth(req);
+  if (!u) return res.status(401).json({ error: 'unauthorized', reason: 'session-not-found' });
+  res.json({ ok: true, token: u.token.slice(0, 8), since: u.since, seen: u.seen });
 }));
 
 app.post('/api/sessions/kick', wrap((req, res) => {
