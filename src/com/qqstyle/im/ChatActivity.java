@@ -448,7 +448,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
         final EditText amount = new EditText(this);
-        amount.setHint("总金额（元）");
+        amount.setHint("总金额（积分）");
         amount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
         amount.setTextSize(15);
         final EditText count = new EditText(this);
@@ -517,7 +517,7 @@ public class ChatActivity extends Activity implements Store.Listener {
                             store.syncNow();
                             renderHistory();
                             Ui.dialog(ChatActivity.this).setTitle("抢到啦")
-                                    .setMessage("¥" + amt + " 已存入零钱")
+                                    .setMessage("¥" + amt + " 已存入零钱积分")
                                     .setPositiveButton("知道了", null).show();
                         }
                     });
@@ -537,7 +537,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
         final EditText amount = new EditText(this);
-        amount.setHint("金额（元）");
+        amount.setHint("金额（积分）");
         amount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
         amount.setTextSize(15);
         final EditText note = new EditText(this);

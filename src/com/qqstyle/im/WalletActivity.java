@@ -47,7 +47,7 @@ public class WalletActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackgroundColor(Ui.HEADER);
         card.setPadding(Ui.dp(this, 22), Ui.dp(this, 26), Ui.dp(this, 22), Ui.dp(this, 24));
-        card.addView(Ui.text(this, "零钱余额（元）", 12, 0xCCFFFFFF));
+        card.addView(Ui.text(this, "零钱积分", 12, 0xCCFFFFFF));
         balanceView = Ui.boldText(this, "—", 34, Color.WHITE);
         LinearLayout.LayoutParams bp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bp.topMargin = Ui.dp(this, 8);
@@ -56,6 +56,7 @@ public class WalletActivity extends Activity {
         LinearLayout.LayoutParams stp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         stp.topMargin = Ui.dp(this, 8);
         card.addView(statusView, stp);
+        TextView scopeTip = Ui.text(this, "站内娱乐积分，不可充值 · 不可提现 · 不可兑换人民币", 11, 0xD9FFFFFF);
 
         LinearLayout side = new LinearLayout(this);
         side.setOrientation(LinearLayout.HORIZONTAL);
@@ -71,6 +72,12 @@ public class WalletActivity extends Activity {
             @Override public void onClick(View v) { load(); }
         });
         side.addView(refresh);
+        LinearLayout.LayoutParams tlp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = Ui.dp(this, 14);
+        scopeTip.setGravity(android.view.Gravity.CENTER);
+        scopeTip.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+        scopeTip.setBackground(Ui.roundStroke(0x1A000000, Ui.dp(this, 8), 0x22FFFFFF, Ui.dp(this, 1)));
+        card.addView(scopeTip, tlp);
         root.addView(card);
 
         ScrollView sv = new ScrollView(this);
@@ -85,8 +92,8 @@ public class WalletActivity extends Activity {
         body.addView(Ui.space(this, 12));
         body.addView(Widgets.section(this, "说明"));
         TextView note = Ui.text(this,
-                "零钱只在本应用内流转：聊天里发转账、发红包都会从这里扣，对方收款后进对方零钱。\n"
-                        + "不接入任何外部支付，余额只存在你自己的服务器上。\n"
+                "零钱是站内娱乐积分，只在聊天里发红包、转账时使用，不能充值、不能提现、不能兑换成人民币或任何实物。\n"
+                        + "积分只存在你自己的服务器上，不接入任何外部支付通道。\n"
                         + "明细按本机已同步的聊天记录统计，换设备或清空记录后不保留。", 13, Ui.TEXT_SUB);
         note.setLineSpacing(Ui.dp(this, 4), 1f);
         note.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 16));
