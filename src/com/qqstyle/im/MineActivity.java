@@ -114,7 +114,7 @@ public class MineActivity extends Activity {
         LinearLayout footer = new LinearLayout(c);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setBackgroundColor(Ui.CARD_BG);
-        footer.setPadding(0, Ui.dp(c, 10), 0, Ui.dp(c, 16));
+        footer.setPadding(0, Ui.dp(c, 12), 0, Ui.dp(c, 28));
         footer.addView(footItem(c, "设置", new View.OnClickListener() {
             @Override public void onClick(View v) { c.startActivity(new Intent(c, SettingsActivity.class)); }
         }), Ui.lpw(1));
@@ -134,6 +134,7 @@ public class MineActivity extends Activity {
                 }
             }
         }), Ui.lpw(1));
+        root.addView(Ui.divider(c));
         root.addView(footer);
         return root;
     }
