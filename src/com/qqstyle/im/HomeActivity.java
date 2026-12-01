@@ -39,6 +39,7 @@ public class HomeActivity extends Activity implements Store.Listener {
     private LinearLayout drawer;
     private boolean drawerOpen = false;
     private View minePane;
+    private View mineWrap;
     private View mineScrim;
     private int mineW = 0;
     private Store store;
@@ -346,9 +347,41 @@ public class HomeActivity extends Activity implements Store.Listener {
     }
 
     // ---------------- 我的：左侧半屏抽屉 ----------------
+    /** 左边缘 24dp 内向右滑可拉出「我的」抽屉；点头像也能打开。 */
+    private float edgeX = -1, edgeY = 0;
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        switch (ev.getActionMasked()) {
+            case android.view.MotionEvent.ACTION_DOWN:
+                edgeX = ev.getX() < Ui.dp(this, 24) ? ev.getX() : -1;
+                edgeY = ev.getY();
+                break;
+            case android.view.MotionEvent.ACTION_UP:
+                if (edgeX >= 0 && ev.getX() - edgeX > Ui.dp(this, 60)
+                        && Math.abs(ev.getY() - edgeY) < Ui.dp(this, 60)
+                        && mineWrap != null && mineWrap.getVisibility() != View.VISIBLE) {
+                    showMine();
+                }
+                edgeX = -1;
+                break;
+            default:
+                break;
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    /** 右侧圆角底：抽屉贴屏右侧做成 QQ 那种直角左、圆角右。 */
+    private android.graphics.drawable.Drawable roundRight(int color, int r) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(color);
+        float rr = r;
+        g.setCornerRadii(new float[]{0, 0, rr, rr, rr, rr, 0, 0});
+        return g;
+    }
+
     /** 点头像弹出的「我的」面板：占约 62% 屏宽，从左侧滑入。 */
     private void showMine() {
-        if (minePane == null) {
+        if (mineWrap == null) {
             int screenW = getResources().getDisplayMetrics().widthPixels;
             mineW = (int) (screenW * 0.62f);
 
@@ -365,27 +398,36 @@ public class HomeActivity extends Activity implements Store.Listener {
                 @Override public void run() { hideMine(); }
             }, true);
             minePane.setBackgroundColor(Ui.CARD_BG);
+
+            FrameLayout wrap = new FrameLayout(this);
+            wrap.setBackground(roundRight(Ui.CARD_BG, Ui.dp(this, 14)));
+            if (android.os.Build.VERSION.SDK_INT >= 21) {
+                wrap.setClipToOutline(true);
+                wrap.setElevation(Ui.dp(this, 12));
+            }
+            wrap.addView(minePane, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            mineWrap = wrap;
             FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(mineW, ViewGroup.LayoutParams.MATCH_PARENT);
             mp.gravity = Gravity.START | Gravity.TOP;
-            rootLayer.addView(minePane, mp);
-            if (android.os.Build.VERSION.SDK_INT >= 21) minePane.setElevation(Ui.dp(this, 10));
-            minePane.setVisibility(View.GONE);
+            rootLayer.addView(mineWrap, mp);
+            mineWrap.setVisibility(View.GONE);
         }
         mineScrim.setAlpha(0f);
         mineScrim.setVisibility(View.VISIBLE);
-        minePane.setVisibility(View.VISIBLE);
-        minePane.setTranslationX(-mineW);
+        mineWrap.setVisibility(View.VISIBLE);
+        mineWrap.setTranslationX(-mineW);
         mineScrim.animate().alpha(1f).setDuration(240).start();
-        minePane.animate().translationX(0f).setDuration(240).start();
+        mineWrap.animate().translationX(0f).setDuration(240).start();
     }
 
     private void hideMine() {
-        if (minePane == null) return;
-        minePane.animate().translationX(-mineW).setDuration(220).start();
+        if (mineWrap == null) return;
+        mineWrap.animate().translationX(-mineW).setDuration(220).start();
         mineScrim.animate().alpha(0f).setDuration(220).start();
-        minePane.postDelayed(new Runnable() {
+        mineWrap.postDelayed(new Runnable() {
             @Override public void run() {
-                if (minePane != null) minePane.setVisibility(View.GONE);
+                if (mineWrap != null) mineWrap.setVisibility(View.GONE);
                 if (mineScrim != null) mineScrim.setVisibility(View.GONE);
             }
         }, 220);
@@ -537,13 +579,19 @@ public class HomeActivity extends Activity implements Store.Listener {
                     });
             r.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) {
-                    String[] acts = {c.pinned ? "取消置顶" : "置顶会话", c.muted ? "关闭免打扰" : "消息免打扰", "清空聊天记录", "删除会话"};
+                    String[] acts = {c.pinned ? "取消置顶" : "置顶会话", c.muted ? "关闭免打扰" : "消息免打扰",
+                            c.unread > 0 ? "标为已读" : "标为未读", "清空聊天记录", "删除会话"};
                     new android.app.AlertDialog.Builder(HomeActivity.this).setItems(acts,
                         new android.content.DialogInterface.OnClickListener() {
                             @Override public void onClick(android.content.DialogInterface d, int which) {
                                 if (which == 0) { store.setPref(c.id, !c.pinned, c.muted); renderConvs(); }
                                 else if (which == 1) { store.setPref(c.id, c.pinned, !c.muted); renderConvs(); }
-                                else if (which == 2) { store.clearConv(c.id); renderConvs(); Toast.makeText(HomeActivity.this, "已清空聊天记录", Toast.LENGTH_SHORT).show(); }
+                                else if (which == 2) {
+                                    if (c.unread > 0) store.markRead(c.id);
+                                    else store.markUnread(c.id, 1);
+                                    renderConvs();
+                                }
+                                else if (which == 3) { store.clearConv(c.id); renderConvs(); Toast.makeText(HomeActivity.this, "已清空聊天记录", Toast.LENGTH_SHORT).show(); }
                                 else {
                                     new android.app.AlertDialog.Builder(HomeActivity.this).setTitle("删除会话")
                                         .setMessage("删除后本机不再显示该会话，聊天记录一并清除。")

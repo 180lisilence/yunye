@@ -91,7 +91,12 @@ public class SplashActivity extends Activity {
                     com.qqstyle.im.data.Prefs.setDark(SplashActivity.this, "1".equals(darkFlag));
                     ThemeManager.init(SplashActivity.this);
                 }
-                Intent go = new Intent(SplashActivity.this, logged ? HomeActivity.class : LoginActivity.class);
+                Intent go;
+                if (!logged && GuideActivity.needed(SplashActivity.this)) {
+                    go = new Intent(SplashActivity.this, GuideActivity.class);
+                } else {
+                    go = new Intent(SplashActivity.this, logged ? HomeActivity.class : LoginActivity.class);
+                }
                 String tab = getIntent().getStringExtra("tab");
                 if (logged && tab != null) go.putExtra("tab", tab);
                 startActivity(go);

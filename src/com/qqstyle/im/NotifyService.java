@@ -21,7 +21,20 @@ public class NotifyService extends Service implements Store.Listener {
 
     public static final String CH_ON = "yunye_running";
     public static final String CH_MSG = "yunye_msg";
+    private static final String GROUP = "yunye_msg_group";
     private static final int ID_ON = 1001;
+    public static final int ID_SUM = 1002;
+
+    /** 打开会话时清掉该会话的通知与汇总条目。 */
+    public static void clearFor(Context c, long conv) {
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager)
+                    c.getSystemService(Context.NOTIFICATION_SERVICE);
+            nm.cancel((int) (conv % 10000));
+            nm.cancel(ID_SUM);
+        } catch (Exception ignored) { }
+    }
+    private final java.util.ArrayList<String> lines = new java.util.ArrayList<String>();
     private Store store;
     private boolean lastSound = true;
 
@@ -94,6 +107,7 @@ public class NotifyService extends Service implements Store.Listener {
         for (Store.Msg m : msgs) {
             if (m.mine || m.id < 0) continue;
             Store.Conv c = store.byId(m.conv);
+            if (c != null && c.muted) continue;      // 免打扰会话不提醒
             String title = c != null ? c.name : "云烨";
             String text = (c != null && c.group ? m.senderName + "：" : "") + m.preview();
             push(title, text, m.conv);
@@ -135,8 +149,38 @@ public class NotifyService extends Service implements Store.Listener {
                 .setSmallIcon(android.R.drawable.ic_dialog_email)
                 .setAutoCancel(true)
                 .setContentIntent(pi)
+                .setGroup(GROUP)
                 .setPriority(Notification.PRIORITY_HIGH);
         nm.notify((int) (conv % 10000), b.build());
+        lines.add(title + "：" + text);
+        while (lines.size() > 20) lines.remove(0);
+        pushSummary(nm);
+    }
+
+    /** 多条新消息汇总成一条摘要通知（最多 6 行）。 */
+    @SuppressWarnings("deprecation")
+    private void pushSummary(NotificationManager nm) {
+        Notification.InboxStyle st = new Notification.InboxStyle();
+        st.setBigContentTitle("云烨：" + lines.size() + " 条新消息");
+        int from = Math.max(0, lines.size() - 6);
+        for (int k = from; k < lines.size(); k++) st.addLine(lines.get(k));
+        if (from > 0) st.setSummaryText("还有 " + from + " 条未显示");
+        Intent i = new Intent(this, SplashActivity.class);
+        i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, i,
+                PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CH_MSG) : new Notification.Builder(this);
+        b.setContentTitle("云烨")
+                .setContentText(lines.isEmpty() ? "" : lines.get(lines.size() - 1))
+                .setSmallIcon(android.R.drawable.ic_dialog_email)
+                .setStyle(st)
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .setGroup(GROUP)
+                .setGroupSummary(true)
+                .setPriority(Notification.PRIORITY_HIGH);
+        nm.notify(ID_SUM, b.build());
     }
 
     @Override public void onSyncError(String msg) { }

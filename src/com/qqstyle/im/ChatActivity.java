@@ -263,6 +263,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         }
         store.setActiveConv(convId);
         store.markRead(convId);
+        NotifyService.clearFor(this, convId);
         store.addListener(this);
         renderHistory();
     }
@@ -325,27 +326,72 @@ public class ChatActivity extends Activity implements Store.Listener {
         return t;
     }
 
+    private static final String[] EMOJI_ALL = {
+            "😀", "😄", "😁", "😆", "😅", "😂", "🙂", "😊", "😍", "🥰", "😘", "😜",
+            "🤔", "😎", "😭", "😡", "🤣", "🥲", "😴", "😇", "🤩", "😏", "🙄", "😬",
+            "👍", "👎", "👏", "🙏", "💪", "🤝", "👌", "✌️", "🎉", "🎊", "❤️", "💔",
+            "🔥", "✨", "🌹", "🍺", "☕", "🎂", "🎁", "🌙", "☀️", "⚡", "💤", "🐶"
+    };
+
     private void showEmojiPanel() {
         panel.removeAllViews();
         panel.setVisibility(panel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
         if (panel.getVisibility() != View.VISIBLE) return;
-        String[] es = {"😀", "😄", "😁", "😆", "😅", "😂", "🙂", "😊", "😍", "🥰", "😘", "😜",
-                "🤔", "😎", "😭", "😡", "👍", "👎", "👏", "🙏", "💪", "🎉", "❤️", "🔥"};
-        LinearLayout row = null;
-        for (int i = 0; i < es.length; i++) {
-            if (i % 8 == 0) {
-                row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                panel.addView(row);
-            }
-            final String em = es[i];
-            TextView t = Ui.text(this, em, 22, 0xFF333333);
-            t.setGravity(Gravity.CENTER);
-            t.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { input.getText().insert(input.getSelectionStart(), em); }
-            });
-            row.addView(t, Ui.lpw(1));
+
+        java.util.List<String> recent = recentEmojis();
+        if (!recent.isEmpty()) {
+            panel.addView(Ui.text(this, "最近使用", 11.5f, Ui.TEXT_HINT));
+            panel.addView(emojiRow(recent));
         }
+        panel.addView(Ui.text(this, "常用表情", 11.5f, Ui.TEXT_HINT));
+        java.util.List<String> all = new java.util.ArrayList<String>();
+        for (String s : EMOJI_ALL) all.add(s);
+        for (int i = 0; i < all.size(); i += 8) {
+            final java.util.List<String> slice = all.subList(i, Math.min(i + 8, all.size()));
+            panel.addView(emojiRow(slice));
+        }
+    }
+
+    private LinearLayout emojiRow(java.util.List<String> es) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 8; i++) {
+            if (i < es.size()) {
+                final String em = es.get(i);
+                TextView t = Ui.text(this, em, 22, Ui.TEXT_MAIN);
+                t.setGravity(Gravity.CENTER);
+                t.setPadding(0, Ui.dp(this, 5), 0, Ui.dp(this, 5));
+                t.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        input.getText().insert(input.getSelectionStart(), em);
+                        rememberEmoji(em);
+                    }
+                });
+                row.addView(t, Ui.lpw(1));
+            } else {
+                View pad = new View(this);
+                row.addView(pad, Ui.lpw(1));
+            }
+        }
+        return row;
+    }
+
+    private java.util.List<String> recentEmojis() {
+        String s = getSharedPreferences("yunye_emoji", MODE_PRIVATE).getString("recent", "");
+        java.util.List<String> l = new java.util.ArrayList<String>();
+        if (s.length() == 0) return l;
+        for (String p : s.split("\u0001")) if (p.length() > 0) l.add(p);
+        return l;
+    }
+
+    private void rememberEmoji(String em) {
+        java.util.List<String> l = recentEmojis();
+        l.remove(em);
+        l.add(0, em);
+        while (l.size() > 8) l.remove(l.size() - 1);
+        StringBuilder sb = new StringBuilder();
+        for (String p : l) { if (sb.length() > 0) sb.append('\u0001'); sb.append(p); }
+        getSharedPreferences("yunye_emoji", MODE_PRIVATE).edit().putString("recent", sb.toString()).apply();
     }
 
     private void showMorePanel() {

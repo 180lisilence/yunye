@@ -144,9 +144,12 @@ public class SettingsActivity extends Activity {
         }));
         list.addView(Ui.divider(this));
         list.addView(Widgets.settingRow(this, Ui.Ico.SETTINGS, 0xFF6C7BFF,
-                "深色模式", Prefs.dark(this) ? "已开启" : "已关闭", new View.OnClickListener() {
+                "深色模式", Prefs.darkModeLabel(this), new View.OnClickListener() {
             @Override public void onClick(View v) {
-                Prefs.setDark(SettingsActivity.this, !Prefs.dark(SettingsActivity.this));
+                int next = (Prefs.darkMode(SettingsActivity.this) + 1) % 3;
+                Prefs.setDarkMode(SettingsActivity.this, next);
+                Toast.makeText(SettingsActivity.this, "深色模式：" + Prefs.darkModeLabel(SettingsActivity.this),
+                        Toast.LENGTH_SHORT).show();
                 recreate();
             }
         }));
@@ -158,6 +161,11 @@ public class SettingsActivity extends Activity {
         list.addView(Widgets.settingRow(this, Ui.Ico.FOLDER, 0xFF8E7CFF, "清空所有聊天记录", null, new View.OnClickListener() {
             @Override public void onClick(View v) { confirmClearAll(); }
         }));
+        list.addView(Ui.divider(this));
+        list.addView(Widgets.settingRow(this, Ui.Ico.DOC, 0xFF36C5A0, "清理缓存", cacheLabel(),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { confirmClearCache(); }
+                }));
         list.addView(Ui.divider(this));
         list.addView(Widgets.settingRow(this, Ui.Ico.INFO, 0xFF9B7BFF, "导出崩溃日志", null,
                 new View.OnClickListener() {
@@ -253,6 +261,44 @@ public class SettingsActivity extends Activity {
                 recreate();
             }
         }).show();
+    }
+
+    /** 缓存目录（语音临时文件、更新包、主题导入临时文件）体积。 */
+    private String cacheLabel() {
+        long kb = dirKb(getCacheDir());
+        if (kb < 1024) return kb + " KB";
+        return String.format(java.util.Locale.CHINA, "%.1f MB", kb / 1024.0);
+    }
+
+    private long dirKb(java.io.File f) {
+        if (f == null || !f.exists()) return 0;
+        if (f.isFile()) return f.length() / 1024;
+        long n = 0;
+        java.io.File[] cs = f.listFiles();
+        if (cs != null) for (java.io.File c : cs) n += dirKb(c);
+        return n;
+    }
+
+    private void confirmClearCache() {
+        Ui.dialog(this).setTitle("清理缓存")
+                .setMessage("当前缓存 " + cacheLabel() + "，包含语音临时文件、更新包与主题导入临时文件。\n聊天记录与登录状态不受影响。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("清理", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        deleteTree(getCacheDir());
+                        getCacheDir().mkdirs();
+                        Toast.makeText(SettingsActivity.this, "缓存已清理", Toast.LENGTH_SHORT).show();
+                        recreate();
+                    }
+                }).show();
+    }
+
+    private void deleteTree(java.io.File f) {
+        if (f == null || !f.exists()) return;
+        java.io.File[] cs = f.listFiles();
+        if (cs != null) for (java.io.File c : cs) deleteTree(c);
+        if (f.isFile()) f.delete();
+        else if (!getCacheDir().equals(f)) f.delete();
     }
 
     private void confirmClearAll() {

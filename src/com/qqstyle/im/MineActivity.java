@@ -118,9 +118,11 @@ public class MineActivity extends Activity {
         footer.addView(footItem(c, "设置", new View.OnClickListener() {
             @Override public void onClick(View v) { c.startActivity(new Intent(c, SettingsActivity.class)); }
         }), Ui.lpw(1));
-        footer.addView(footItem(c, "深色模式", new View.OnClickListener() {
+        footer.addView(footItem(c, Prefs.darkMode(c) == 2 ? "深色·跟随" : "深色模式", new View.OnClickListener() {
             @Override public void onClick(View v) {
-                Prefs.setDark(c, !Prefs.dark(c));
+                int next = (Prefs.darkMode(c) + 1) % 3;
+                Prefs.setDarkMode(c, next);
+                Toast.makeText(c, "深色模式：" + Prefs.darkModeLabel(c), Toast.LENGTH_SHORT).show();
                 if (act != null) act.recreate();
             }
         }), Ui.lpw(1));
