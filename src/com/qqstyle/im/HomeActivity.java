@@ -15,6 +15,7 @@ import android.widget.Toast;
 
 import com.qqstyle.im.data.Api;
 import com.qqstyle.im.data.Demo;
+import com.qqstyle.im.data.MediaUtil;
 import com.qqstyle.im.data.Store;
 import com.qqstyle.im.ui.Pinyin;
 import com.qqstyle.im.ui.Ui;
@@ -47,7 +48,7 @@ public class HomeActivity extends Activity implements Store.Listener {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
-        Ui.statusBar(this, Ui.HEADER);
+        Ui.statusBar(this, Ui.headerTop());
         store = Store.get(this);
         store.addListener(this);
 
@@ -65,9 +66,9 @@ public class HomeActivity extends Activity implements Store.Listener {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(Ui.HEADER);
+        bar.setBackground(Ui.headerGradient());
         bar.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 14), 0);
-        bar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
+        bar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 54)));
 
         Ui.Avatar me = new Ui.Avatar(this, "我", 0xFF3B7BFF, Ui.dp(this, 34));
         bar.addView(me);
@@ -244,7 +245,7 @@ public class HomeActivity extends Activity implements Store.Listener {
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.VERTICAL);
-        head.setBackgroundColor(Ui.HEADER);
+        head.setBackground(Ui.headerGradient());
         head.setPadding(Ui.dp(this, 20), Ui.dp(this, 34), Ui.dp(this, 20), Ui.dp(this, 20));
         head.addView(new Ui.Avatar(this, Api.nickname(this), Api.color(this), Ui.dp(this, 64)));
         TextView n = Ui.boldText(this, Api.nickname(this), 19, Color.WHITE);
@@ -850,8 +851,9 @@ public class HomeActivity extends Activity implements Store.Listener {
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.VERTICAL);
-        header.setBackgroundColor(Ui.CARD_BG);
-        header.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
+        // 头部用极淡主色渐变，和顶栏之间有个柔和的过渡，不再白卡直撞纯蓝
+        header.setBackground(Ui.softHeaderGradient());
+        header.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -914,27 +916,65 @@ public class HomeActivity extends Activity implements Store.Listener {
         list.addView(header);
         list.addView(Ui.space(this, 8));
 
-        String[] titles = {"好友动态", "空间相册"};
-        int[] ico = {Ui.Ico.MOMENT, Ui.Ico.CAMERA};
-        int[] col = {0xFF12B7F5, 0xFFFF9F43};
-        for (int i = 0; i < titles.length; i++) {
-            final int idx = i;
-            LinearLayout r = Widgets.row(this);
-            r.addView(Widgets.iconBox(this, ico[i], col[i], 36));
-            TextView t = Ui.text(this, titles[i], 15.5f, Ui.TEXT_MAIN);
-            LinearLayout.LayoutParams tp = Ui.lpw(1);
-            tp.leftMargin = Ui.dp(this, 12);
-            r.addView(t, tp);
-            r.addView(Ui.text(this, "›", 20, Ui.TEXT_HINT));
-            r.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    if (idx == 0) openMoments(false);
-                    else startActivity(new Intent(HomeActivity.this, AlbumActivity.class));
-                }
-            });
-            list.addView(r);
-            list.addView(Ui.divider(this));
+        // 快捷入口：2×2 卡片，比两行通栏列表更有分区感，也把页面中段填实
+        final String[] titles = {"好友动态", "空间相册", "我的收藏", "扫一扫"};
+        final int[] ico = {Ui.Ico.MOMENT, Ui.Ico.CAMERA, Ui.Ico.BOOKMARK, Ui.Ico.SCAN};
+        final int[] col = {0xFF12B7F5, 0xFFFF9F43, 0xFF33C1FF, 0xFF2F7DD1};
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setBackgroundColor(Ui.CARD_BG);
+        grid.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 4));
+        for (int gr = 0; gr < 2; gr++) {
+            LinearLayout rowGrid = new LinearLayout(this);
+            rowGrid.setOrientation(LinearLayout.HORIZONTAL);
+            rowGrid.setPadding(0, gr == 0 ? 0 : Ui.dp(this, 8), 0, 0);
+            for (int gc = 0; gc < 2; gc++) {
+                final int idx = gr * 2 + gc;
+                LinearLayout cell = new LinearLayout(this);
+                cell.setOrientation(LinearLayout.HORIZONTAL);
+                cell.setGravity(Gravity.CENTER_VERTICAL);
+                cell.setBackground(Ui.round(Ui.blend(Ui.CARD_BG, Ui.PAGE_BG, 0.55f), Ui.dp(this, 10)));
+                cell.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+                cell.addView(Widgets.iconBox(this, ico[idx], col[idx], 32));
+                TextView t = Ui.text(this, titles[idx], 14.5f, Ui.TEXT_MAIN);
+                LinearLayout.LayoutParams tp = Ui.lpw(1);
+                tp.leftMargin = Ui.dp(this, 10);
+                cell.addView(t, tp);
+                cell.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (idx == 0) openMoments(false);
+                        else if (idx == 1) startActivity(new Intent(HomeActivity.this, AlbumActivity.class));
+                        else if (idx == 2) startActivity(new Intent(HomeActivity.this, FavoritesActivity.class));
+                        else startActivity(new Intent(HomeActivity.this, ScanActivity.class));
+                    }
+                });
+                LinearLayout.LayoutParams cp = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT);
+                cp.weight = 1;
+                if (gc == 1) cp.leftMargin = Ui.dp(this, 8);
+                rowGrid.addView(cell, cp);
+            }
+            grid.addView(rowGrid, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
+        list.addView(grid);
+
+        // 最近动态：真实数据异步拉取，填住页面中段的空白
+        LinearLayout feedHead = new LinearLayout(this);
+        feedHead.setOrientation(LinearLayout.HORIZONTAL);
+        feedHead.setGravity(Gravity.CENTER_VERTICAL);
+        feedHead.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 6));
+        feedHead.addView(Ui.boldText(this, "最近动态", 15, Ui.TEXT_MAIN), Ui.lpw(1));
+        TextView more = Ui.text(this, "查看全部 ›", 12.5f, Ui.TEXT_SUB);
+        more.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openMoments(false); }
+        });
+        feedHead.addView(more);
+        list.addView(feedHead);
+
+        LinearLayout feed = new LinearLayout(this);
+        feed.setOrientation(LinearLayout.VERTICAL);
+        feed.setPadding(0, 0, 0, Ui.dp(this, 2));
+        list.addView(feed, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        loadFeed(feed);
 
         TextView go = Ui.boldText(this, "进入动态广场", 14, Ui.BLUE);
         go.setGravity(Gravity.CENTER);
@@ -949,6 +989,146 @@ public class HomeActivity extends Activity implements Store.Listener {
         list.addView(go, gp);
         return sv;
     }
+    /** 拉最近动态填进动态页；失败给可点击重试的提示，不静默留白。 */
+    private void loadFeed(final LinearLayout feed) {
+        feed.removeAllViews();
+        feed.addView(feedTip("正在加载最近动态…", Ui.TEXT_HINT), feedLp());
+        new Thread(new Runnable() {
+            @Override public void run() {
+                org.json.JSONArray arr = null;
+                String err = null;
+                try {
+                    arr = Api.moments(HomeActivity.this);
+                } catch (Exception e) {
+                    err = Api.friendly(e);
+                }
+                final org.json.JSONArray data = arr;
+                final String error = err;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        feed.removeAllViews();
+                        if (error != null) {
+                            TextView tip = feedTip(error + "，点此重试", Ui.TEXT_SUB);
+                            tip.setOnClickListener(new View.OnClickListener() {
+                                @Override public void onClick(View v) { loadFeed(feed); }
+                            });
+                            feed.addView(tip, feedLp());
+                            return;
+                        }
+                        int shown = 0;
+                        if (data != null) {
+                            for (int i = 0; i < data.length() && shown < 3; i++) {
+                                org.json.JSONObject m = data.optJSONObject(i);
+                                if (m == null) continue;
+                                feed.addView(feedCard(m), feedLp());
+                                shown++;
+                            }
+                        }
+                        if (shown == 0) {
+                            TextView tip = feedTip("还没有动态，点「记录此刻」发第一条", Ui.TEXT_SUB);
+                            tip.setOnClickListener(new View.OnClickListener() {
+                                @Override public void onClick(View v) { openMoments(true); }
+                            });
+                            feed.addView(tip, feedLp());
+                        }
+                    }
+                });
+            }
+        }, "yunye-feed").start();
+    }
+
+    private LinearLayout.LayoutParams feedLp() {
+        LinearLayout.LayoutParams lp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = Ui.dp(this, 12);
+        lp.rightMargin = Ui.dp(this, 12);
+        lp.topMargin = Ui.dp(this, 6);
+        return lp;
+    }
+
+    private TextView feedTip(String text, int color) {
+        TextView t = Ui.text(this, text, 13, color);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(Ui.dp(this, 14), Ui.dp(this, 20), Ui.dp(this, 14), Ui.dp(this, 20));
+        t.setBackground(Ui.round(Ui.CARD_BG, Ui.dp(this, 12)));
+        return t;
+    }
+
+    /** 一条最近动态卡片：头像 + 名称 + 时间 + 正文（最多 3 行）+ 缩略图 + 互动数。 */
+    private View feedCard(final org.json.JSONObject m) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.round(Ui.CARD_BG, Ui.dp(this, 12)));
+        card.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(new Ui.Avatar(this, m.optString("name"), m.optInt("color", 0xFF12B7F5), Ui.dp(this, 34)));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(Ui.boldText(this, m.optString("name", "好友"), 14, Ui.TEXT_MAIN));
+        col.addView(Ui.text(this, relTime(m.optLong("at")), 11.5f, Ui.TEXT_HINT));
+        LinearLayout.LayoutParams cp = Ui.lpw(1);
+        cp.leftMargin = Ui.dp(this, 10);
+        top.addView(col, cp);
+        card.addView(top);
+
+        String body = m.optString("body");
+        if (body.length() > 0) {
+            TextView t = Ui.text(this, body, 14.5f, Ui.TEXT_MAIN);
+            t.setMaxLines(3);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams tp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tp.topMargin = Ui.dp(this, 8);
+            card.addView(t, tp);
+        }
+
+        String img = m.optString("img", "");
+        org.json.JSONArray imgs = m.optJSONArray("imgs");
+        if (img.length() == 0 && imgs != null && imgs.length() > 0) img = imgs.optString(0, "");
+        if (img.length() > 0) {
+            final android.widget.ImageView iv = new android.widget.ImageView(this);
+            iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            iv.setBackground(Ui.round(Ui.blend(Ui.CARD_BG, Ui.DIVIDER, 0.5f), Ui.dp(this, 8)));
+            LinearLayout.LayoutParams ip = Ui.lp(Ui.dp(this, 116), Ui.dp(this, 116));
+            ip.topMargin = Ui.dp(this, 8);
+            iv.setLayoutParams(ip);
+            card.addView(iv);
+            final String url = Api.absUrl(img);
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    final android.graphics.Bitmap bmp = MediaUtil.loadImage(url, 300);
+                    if (bmp == null) return;
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() { iv.setImageBitmap(bmp); }
+                    });
+                }
+            }, "yunye-feedimg").start();
+        }
+
+        LinearLayout stat = new LinearLayout(this);
+        stat.setOrientation(LinearLayout.HORIZONTAL);
+        stat.setPadding(0, Ui.dp(this, 8), 0, 0);
+        stat.addView(Ui.text(this, "♡ " + m.optInt("likes", 0) + "     💬 " + m.optInt("comments", 0), 12, Ui.TEXT_HINT));
+        card.addView(stat);
+
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openMoments(false); }
+        });
+        return card;
+    }
+
+    /** 相对时间：刚刚 / N 分钟前 / N 小时前 / 昨天 / MM-dd。 */
+    private String relTime(long at) {
+        if (at <= 0) return "";
+        long d = System.currentTimeMillis() - at;
+        if (d < 60_000L) return "刚刚";
+        if (d < 3600_000L) return (d / 60_000L) + " 分钟前";
+        if (d < 86400_000L) return (d / 3600_000L) + " 小时前";
+        if (d < 172800_000L) return "昨天";
+        return new java.text.SimpleDateFormat("MM-dd", java.util.Locale.CHINA).format(new java.util.Date(at));
+    }
+
     /** 打开动态；compose=true 直接弹出发布框。 */
     private void openMoments(boolean compose) {
         Intent i = new Intent(this, MomentsActivity.class);

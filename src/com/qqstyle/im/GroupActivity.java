@@ -41,7 +41,7 @@ public class GroupActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
-        Ui.statusBar(this, Ui.HEADER);
+        Ui.statusBar(this, Ui.headerTop());
         conv = getIntent().getLongExtra("convId", 0);
 
         LinearLayout root = new LinearLayout(this);

@@ -27,7 +27,7 @@ public class MineActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
-        Ui.statusBar(this, Ui.HEADER);
+        Ui.statusBar(this, Ui.headerTop());
         setContentView(build(this, fallbackClose(), false));
     }
 
@@ -41,7 +41,7 @@ public class MineActivity extends Activity {
 
         LinearLayout head = new LinearLayout(c);
         head.setOrientation(LinearLayout.VERTICAL);
-        head.setBackgroundColor(Ui.HEADER);
+        head.setBackground(Ui.headerGradient());
         head.setPadding(Ui.dp(c, 18), Ui.dp(c, compact ? 16 : 26), Ui.dp(c, 18), Ui.dp(c, 14));
         head.addView(new Ui.Avatar(c, Api.nickname(c), Api.color(c), Ui.dp(c, compact ? 52 : 64)));
 
@@ -115,10 +115,10 @@ public class MineActivity extends Activity {
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.CENTER_VERTICAL);
         footer.setBackgroundColor(Ui.CARD_BG);
-        footer.setPadding(0, Ui.dp(c, 12), 0, Ui.dp(c, 34));
+        footer.setPadding(Ui.dp(c, 10), Ui.dp(c, 14), Ui.dp(c, 10), Ui.dp(c, 30));
         footer.addView(footItem(c, "设置", new View.OnClickListener() {
             @Override public void onClick(View v) { c.startActivity(new Intent(c, SettingsActivity.class)); }
-        }), Ui.lpw(1));
+        }), footLp(c, 0));
         footer.addView(footItem(c, Prefs.darkMode(c) == 2 ? "深色·跟随" : "深色模式", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 int next = (Prefs.darkMode(c) + 1) % 3;
@@ -126,7 +126,7 @@ public class MineActivity extends Activity {
                 Toast.makeText(c, "深色模式：" + Prefs.darkModeLabel(c), Toast.LENGTH_SHORT).show();
                 if (act != null) act.recreate();
             }
-        }), Ui.lpw(1));
+        }), footLp(c, 1));
         footer.addView(footItem(c, "官方网站", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 try {
@@ -136,7 +136,10 @@ public class MineActivity extends Activity {
                     Toast.makeText(c, "没有可用浏览器", Toast.LENGTH_SHORT).show();
                 }
             }
-        }), Ui.lpw(1));
+        }), footLp(c, 2));
+        View topGap = new View(c);
+        topGap.setBackgroundColor(Ui.CARD_BG);
+        root.addView(topGap, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 12)));
         root.addView(Ui.divider(c));
         root.addView(footer);
         return root;
@@ -160,17 +163,22 @@ public class MineActivity extends Activity {
         });
     }
 
-    private static LinearLayout footItem(Context c, String label, View.OnClickListener l) {
-        LinearLayout col = new LinearLayout(c);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setGravity(Gravity.CENTER);
-        col.setPadding(Ui.dp(c, 2), Ui.dp(c, 2), Ui.dp(c, 2), Ui.dp(c, 2));
+    /** 底部三格等分布局：每格 36dp 高，格间留 8dp。 */
+    private static LinearLayout.LayoutParams footLp(Context c, int index) {
+        LinearLayout.LayoutParams lp = Ui.lp(0, Ui.dp(c, 36));
+        lp.weight = 1;
+        if (index > 0) lp.leftMargin = Ui.dp(c, 8);
+        return lp;
+    }
+
+    /** 底部三格做成圆角浅底按钮，带描边与按压回调，不再是裸文字浮在底部。 */
+    private static TextView footItem(Context c, String label, View.OnClickListener l) {
         TextView t = Ui.text(c, label, 13, Ui.TEXT_SUB);
         t.setGravity(Gravity.CENTER);
         t.setSingleLine(true);
-        col.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        col.setOnClickListener(l);
-        return col;
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.setBackground(Ui.roundStroke(Ui.blend(Ui.CARD_BG, Ui.PAGE_BG, 0.62f), Ui.dp(c, 18), Ui.DIVIDER, Ui.dp(c, 1)));
+        t.setOnClickListener(l);
+        return t;
     }
 }

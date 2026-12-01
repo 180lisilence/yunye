@@ -113,7 +113,7 @@ public class ChatActivity extends Activity implements Store.Listener {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
-        Ui.statusBar(this, Ui.HEADER);
+        Ui.statusBar(this, Ui.headerTop());
 
         store = Store.get(this);
         convId = getIntent().getLongExtra("convId", 0);

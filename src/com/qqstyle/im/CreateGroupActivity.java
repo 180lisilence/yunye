@@ -38,7 +38,7 @@ public class CreateGroupActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
-        Ui.statusBar(this, Ui.HEADER);
+        Ui.statusBar(this, Ui.headerTop());
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);

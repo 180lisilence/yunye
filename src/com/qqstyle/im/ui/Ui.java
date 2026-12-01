@@ -104,6 +104,31 @@ public final class Ui {
                 | ((int) (ag * r + bg2 * ratio) << 8) | ((int) (ab * r + bb * ratio));
     }
 
+    /** 主色是否偏暗（深色主题/暗色顶栏）：决定渐变提亮的幅度。 */
+    private static boolean isHeaderDark() {
+        long lum = ((HEADER >> 16 & 0xFF) * 299L + (HEADER >> 8 & 0xFF) * 587L + (HEADER & 0xFF) * 114L) / 1000;
+        return lum < 70;
+    }
+    /** 顶栏渐变顶端色，同时用作状态栏底色，让状态栏与标题栏连成一片。 */
+    public static int headerTop() {
+        // 提亮幅度压到 12%：既能和顶栏形成过渡，又不至于让白色标题/图标失去对比
+        return blend(HEADER, 0xFFFFFFFF, isHeaderDark() ? 0.06f : 0.12f);
+    }
+    /** 顶栏渐变底端色：比主色略深，收住下沿，避免整块纯色显得生硬。 */
+    public static int headerBottom() {
+        return blend(HEADER, 0xFF000000, isHeaderDark() ? 0.10f : 0.08f);
+    }
+    /** 标题栏背景：顶亮 → 主色 → 略深的竖向渐变。 */
+    public static GradientDrawable headerGradient() {
+        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{headerTop(), HEADER, headerBottom()});
+    }
+    /** 页面内浅色渐变：极淡主色过渡到卡片底色，给区块顶部一点层次。 */
+    public static GradientDrawable softHeaderGradient() {
+        return new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{blend(CARD_BG, HEADER, isHeaderDark() ? 0.05f : 0.09f), CARD_BG});
+    }
+
     /** 设置状态栏底色并自动切换图标明暗，深色下用浅色图标。 */
     public static void statusBar(android.app.Activity a, int color) {
         a.getWindow().setStatusBarColor(color);
@@ -719,12 +744,12 @@ public final class Ui {
         }
     }
 
-    /** 顶部蓝色标题栏：左返回/标题，右操作区。 */
+    /** 顶部标题栏：左返回/标题，右操作区；底色为顶亮底深的竖向渐变。 */
     public static LinearLayout titleBar(Context c, String title, boolean back, View right) {
         LinearLayout bar = new LinearLayout(c);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(HEADER);
+        bar.setBackground(headerGradient());
         bar.setPadding(dp(c, 8), 0, dp(c, 8), 0);
         bar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, TITLE_H)));
         if (back) {
