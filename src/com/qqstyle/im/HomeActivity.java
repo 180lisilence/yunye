@@ -210,6 +210,7 @@ public class HomeActivity extends Activity implements Store.Listener {
         refreshBadges();
         select(0);
         applyDeepLinkTab();
+        showWelcomeOnce();
 
         // 后台常驻服务 + 通知权限（Android 13+）
         NotifyService.start(this);
@@ -477,6 +478,33 @@ public class HomeActivity extends Activity implements Store.Listener {
         if ("contacts".equals(tab)) select(1);
         else if ("dynamic".equals(tab)) select(2);
         else select(0);
+    }
+
+    /** 每次冷启动进入首页弹一次欢迎语；进程内只弹一次，切页/回前台不再重复。 */
+    private static boolean welcomeShown = false;
+
+    private void showWelcomeOnce() {
+        if (welcomeShown) return;
+        welcomeShown = true;
+        int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        String hello = hour < 6 ? "夜深了" : hour < 11 ? "早上好" : hour < 14 ? "中午好"
+                : hour < 18 ? "下午好" : "晚上好";
+        String nick = Api.nickname(this);
+        if (nick == null || nick.length() == 0) nick = "朋友";
+        String msg = hello + "，" + nick + "。\n\n"
+                + "欢迎使用云烨，你的消息、文件和动态都跑在自己的服务器上，没有第三方托管，也没有多余的推荐。\n\n"
+                + "愿你今天一切顺利：想说的话都有人回应，重要的人都能及时找到你，忙的时候有片刻清静，闲的时候有人陪聊。\n\n"
+                + "云烨 v" + Updater.currentVersion(this) + " 已就绪。";
+        Ui.dialog(this)
+                .setTitle("欢迎使用云烨")
+                .setMessage(msg)
+                .setNegativeButton("去逛逛", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        select(2);
+                    }
+                })
+                .setPositiveButton("开始使用", null)
+                .show();
     }
 
     private void select(int idx) {
