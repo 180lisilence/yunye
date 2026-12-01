@@ -1019,30 +1019,19 @@ public class ChatActivity extends Activity implements Store.Listener {
     @Override public void onConvsChanged() { }
 
     @Override public void onNewMessages(List<Store.Msg> msgs) {
-        boolean appended = false;
+        boolean touched = false;
         for (Store.Msg m : msgs) {
             if (m.conv != convId) continue;
-            if (m.id < 0) {
-                addBubble(m);
-                if ("call".equals(m.kind)) handleCallMessage(m);
-                appended = true;
-                continue;
-            }
-            if (m.revoked()) {
-                renderHistory();
-                appended = true;
-                continue;
-            }
-            if (m.id == renderedMax) continue;
-            if (m.mine && consumePending(m.preview(), m.at)) {
-                if (m.id > renderedMax) renderedMax = m.id;
-                continue;
-            }
-            addBubble(m);
             if ("call".equals(m.kind)) handleCallMessage(m);
-            appended = true;
+            touched = true;
         }
-        if (appended) store.markRead(convId);
+        // 一律以库为准重绘：本地乐观消息（发送中）被服务器回执替换后，
+        // 旧实现只做增量追加，气泡会永远停留在“发送中”。
+        if (touched) {
+            pending.clear();
+            renderHistory();
+            store.markRead(convId);
+        }
     }
 
     private boolean consumePending(String body, long at) {
