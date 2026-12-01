@@ -179,6 +179,7 @@ public class LoginActivity extends Activity {
                 try {
                     JSONObject o = Api.login(a, p);
                     Api.saveSession(LoginActivity.this, o.getString("token"), o.getJSONObject("user"));
+                    com.qqstyle.im.data.Prefs.cred(LoginActivity.this, a, p);
                     Store.get(LoginActivity.this).boot();
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
@@ -226,6 +227,7 @@ public class LoginActivity extends Activity {
                                 try {
                                     JSONObject o = Api.register(a, p, n.length() > 0 ? n : a);
                                     Api.saveSession(LoginActivity.this, o.getString("token"), o.getJSONObject("user"));
+                                    com.qqstyle.im.data.Prefs.cred(LoginActivity.this, a, p);
                                     Store.get(LoginActivity.this).boot();
                                     runOnUiThread(new Runnable() {
                                         @Override public void run() {

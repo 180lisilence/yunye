@@ -519,6 +519,18 @@ public class HomeActivity extends Activity implements Store.Listener {
     @Override public void onNewMessages(List<Store.Msg> msgs) { }
 
     @Override public void onSyncError(String msg) {
+        if (com.qqstyle.im.data.Store.AUTH_LOST.equals(msg)) {
+            if (isFinishing()) return;
+            Ui.dialog(this).setTitle("登录已失效").setMessage("这台设备上的登录状态已被清除，需要重新登录一次。")
+                    .setNegativeButton("稍后", null)
+                    .setPositiveButton("重新登录", new android.content.DialogInterface.OnClickListener() {
+                        @Override public void onClick(android.content.DialogInterface d, int w) {
+                            startActivity(new android.content.Intent(HomeActivity.this, LoginActivity.class));
+                            finish();
+                        }
+                    }).show();
+            return;
+        }
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
 
