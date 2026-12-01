@@ -38,6 +38,9 @@ public class HomeActivity extends Activity implements Store.Listener {
     private View scrim;
     private LinearLayout drawer;
     private boolean drawerOpen = false;
+    private View minePane;
+    private View mineScrim;
+    private int mineW = 0;
     private Store store;
 
     @Override protected void onCreate(Bundle b) {
@@ -68,7 +71,7 @@ public class HomeActivity extends Activity implements Store.Listener {
         Ui.Avatar me = new Ui.Avatar(this, "我", 0xFF3B7BFF, Ui.dp(this, 34));
         bar.addView(me);
         me.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { startActivity(new Intent(HomeActivity.this, MineActivity.class)); }
+            @Override public void onClick(View v) { showMine(); }
         });
 
         barTitle = Ui.boldText(this, "消息", 17.5f, Color.WHITE);
@@ -340,6 +343,52 @@ public class HomeActivity extends Activity implements Store.Listener {
             drawer.animate().translationX(0f).setDuration(200).start();
             drawerOpen = true;
         }
+    }
+
+    // ---------------- 我的：左侧半屏抽屉 ----------------
+    /** 点头像弹出的「我的」面板：占约 62% 屏宽，从左侧滑入。 */
+    private void showMine() {
+        if (minePane == null) {
+            int screenW = getResources().getDisplayMetrics().widthPixels;
+            mineW = (int) (screenW * 0.62f);
+
+            mineScrim = new View(this);
+            mineScrim.setBackgroundColor(0x88000000);
+            mineScrim.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { hideMine(); }
+            });
+            mineScrim.setVisibility(View.GONE);
+            rootLayer.addView(mineScrim, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            minePane = MineActivity.build(this, new Runnable() {
+                @Override public void run() { hideMine(); }
+            }, true);
+            minePane.setBackgroundColor(Ui.CARD_BG);
+            FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(mineW, ViewGroup.LayoutParams.MATCH_PARENT);
+            mp.gravity = Gravity.START | Gravity.TOP;
+            rootLayer.addView(minePane, mp);
+            if (android.os.Build.VERSION.SDK_INT >= 21) minePane.setElevation(Ui.dp(this, 10));
+            minePane.setVisibility(View.GONE);
+        }
+        mineScrim.setAlpha(0f);
+        mineScrim.setVisibility(View.VISIBLE);
+        minePane.setVisibility(View.VISIBLE);
+        minePane.setTranslationX(-mineW);
+        mineScrim.animate().alpha(1f).setDuration(240).start();
+        minePane.animate().translationX(0f).setDuration(240).start();
+    }
+
+    private void hideMine() {
+        if (minePane == null) return;
+        minePane.animate().translationX(-mineW).setDuration(220).start();
+        mineScrim.animate().alpha(0f).setDuration(220).start();
+        minePane.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (minePane != null) minePane.setVisibility(View.GONE);
+                if (mineScrim != null) mineScrim.setVisibility(View.GONE);
+            }
+        }, 220);
     }
 
     // ---------------- 页签 ----------------
@@ -732,7 +781,7 @@ public class HomeActivity extends Activity implements Store.Listener {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(new Ui.Avatar(this, Api.nickname(this), Api.color(this), Ui.dp(this, 42)));
         top.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { startActivity(new Intent(HomeActivity.this, MineActivity.class)); }
+            @Override public void onClick(View v) { showMine(); }
         });
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
