@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS reads(
   conv INTEGER NOT NULL, uid INTEGER NOT NULL, last_id INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(conv, uid));
 `);
+db.exec('CREATE TABLE IF NOT EXISTS typing(conv INTEGER, uid INTEGER, at INTEGER, PRIMARY KEY(conv, uid));');
 
 const now = () => Date.now();
 
