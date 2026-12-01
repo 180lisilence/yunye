@@ -103,9 +103,7 @@ public class MomentsActivity extends Activity {
     private void render(JSONArray arr) {
         feed.removeAllViews();
         if (arr == null || arr.length() == 0) {
-            TextView t = Ui.text(this, "还没有动态，发一条试试", 13, Ui.TEXT_HINT);
-            t.setPadding(Ui.dp(this, 16), Ui.dp(this, 20), Ui.dp(this, 16), Ui.dp(this, 20));
-            feed.addView(t);
+            feed.addView(Ui.empty(this, Ui.Ico.MOMENT, "还没有动态", "点右上角发布第一条，记录此刻"));
             return;
         }
         for (int i = 0; i < arr.length(); i++) {

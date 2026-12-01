@@ -79,10 +79,7 @@ public class GroupsActivity extends Activity {
             list.addView(Ui.divider(this));
         }
         if (count == 0) {
-            TextView t = Ui.text(this, "还没有群聊，点右上角 + 创建一个", 13, Ui.TEXT_HINT);
-            t.setPadding(Ui.dp(this, 16), Ui.dp(this, 24), Ui.dp(this, 16), Ui.dp(this, 24));
-            t.setGravity(Gravity.CENTER);
-            list.addView(t);
+            list.addView(Ui.empty(this, Ui.Ico.GROUP, "还没有群聊", "点右上角 + 创建一个群"));
         }
     }
 }

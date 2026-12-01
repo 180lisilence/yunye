@@ -139,6 +139,38 @@ public final class Ui {
         return t;
     }
 
+    /** 空态：大圆图标 + 标题 + 说明，统一所有「还没有内容」的页面。 */
+    public static LinearLayout empty(Context c, int icoType, String title, String sub) {
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(c, 32), dp(c, 48), dp(c, 32), dp(c, 32));
+
+        LinearLayout circle = new LinearLayout(c);
+        circle.setGravity(Gravity.CENTER);
+        int sz = dp(c, 84);
+        circle.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
+        circle.setBackground(round(blend(BLUE, CARD_BG, 0.82f), sz / 2));
+        circle.addView(new Ico(c, icoType, dp(c, 40)).tint(blend(BLUE, 0xFFFFFFFF, 0.25f)));
+        box.addView(circle);
+
+        TextView t = boldText(c, title, 15, TEXT_MAIN);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tp.topMargin = dp(c, 14);
+        box.addView(t, tp);
+
+        if (sub != null && sub.length() > 0) {
+            TextView d = text(c, sub, 12.5f, TEXT_HINT);
+            d.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams dp2 = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dp2.topMargin = dp(c, 6);
+            box.addView(d, dp2);
+        }
+        return box;
+    }
+
     public static LinearLayout.LayoutParams lp(int w, int h) {
         return new LinearLayout.LayoutParams(w, h);
     }

@@ -16,6 +16,7 @@ import android.widget.Toast;
 import com.qqstyle.im.data.Api;
 import com.qqstyle.im.data.Demo;
 import com.qqstyle.im.data.Store;
+import com.qqstyle.im.ui.Pinyin;
 import com.qqstyle.im.ui.Ui;
 import com.qqstyle.im.ui.ThemeManager;
 import com.qqstyle.im.ui.Widgets;
@@ -292,6 +293,14 @@ public class HomeActivity extends Activity implements Store.Listener {
                 }));
         d.addView(Ui.divider(this));
         d.addView(Widgets.settingRow(this, Ui.Ico.QR, 0xFF36C5A0, "扫一扫", null,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        toggleDrawer();
+                        startActivity(new Intent(HomeActivity.this, ScanActivity.class));
+                    }
+                }));
+        d.addView(Ui.divider(this));
+        d.addView(Widgets.settingRow(this, Ui.Ico.QR, 0xFF2F7DD1, "我的名片", null,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         toggleDrawer();
@@ -741,8 +750,8 @@ public class HomeActivity extends Activity implements Store.Listener {
     private String initialOf(String name, String account) {
         for (String src : new String[]{account, name}) {
             if (src == null || src.length() == 0) continue;
-            char ch = Character.toUpperCase(src.charAt(0));
-            if (ch >= 'A' && ch <= 'Z') return String.valueOf(ch);
+            String ini = Pinyin.initialOf(src);
+            if (!"#".equals(ini)) return ini;
         }
         return "#";
     }

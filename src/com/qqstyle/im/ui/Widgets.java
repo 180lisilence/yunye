@@ -17,10 +17,20 @@ public final class Widgets {
         LinearLayout r = new LinearLayout(c);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setBackgroundColor(Ui.CARD_BG);
+        r.setBackground(ripple(c, Ui.CARD_BG));
         r.setPadding(Ui.dp(c, 14), 0, Ui.dp(c, 16), 0);
         r.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, Ui.SETTING_ROW_H)));
         return r;
+    }
+
+    /** 带水波纹的底色：让每个可点行都有按下反馈。 */
+    public static android.graphics.drawable.Drawable ripple(Context c, int baseColor) {
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            return new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(0x1F000000),
+                    new android.graphics.drawable.ColorDrawable(baseColor), null);
+        }
+        return new android.graphics.drawable.ColorDrawable(baseColor);
     }
 
     /** 圆角方形彩色图标底，内含白色线性图标。 */
@@ -78,7 +88,7 @@ public final class Widgets {
         LinearLayout r = new LinearLayout(c);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setBackgroundColor(Ui.CARD_BG);
+        r.setBackground(ripple(c, Ui.CARD_BG));
         r.setPadding(Ui.dp(c, 14), Ui.dp(c, 9), Ui.dp(c, 14), Ui.dp(c, 9));
         r.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, Ui.CONV_ROW_H)));
         r.addView(new Ui.Avatar(c, name, color, Ui.dp(c, 46), group));

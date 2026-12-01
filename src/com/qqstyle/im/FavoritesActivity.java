@@ -49,6 +49,11 @@ public class FavoritesActivity extends Activity {
                             @Override public void onClick(DialogInterface d, int w) {
                                 Store.get(FavoritesActivity.this).clearFavs();
                                 render();
+                                new Thread(new Runnable() {
+                                    @Override public void run() {
+                                        try { Api.favClear(FavoritesActivity.this); } catch (Exception ignored) { }
+                                    }
+                                }, "yunye-favclear").start();
                             }
                         }).show();
             }
@@ -67,6 +72,35 @@ public class FavoritesActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         render();
+        syncFromCloud();
+    }
+
+    /** 首次进入时从云端拉取收藏（本机为空才拉，避免覆盖本地新增）。 */
+    private void syncFromCloud() {
+        if (Store.get(this).favs().size() > 0) return;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    final org.json.JSONArray arr = Api.favs(FavoritesActivity.this);
+                    if (arr == null || arr.length() == 0) return;
+                    for (int i = 0; i < arr.length(); i++) {
+                        org.json.JSONObject o = arr.getJSONObject(i);
+                        Store.Msg m = new Store.Msg();
+                        m.conv = o.optLong("conv");
+                        m.senderName = o.optString("sender");
+                        m.body = o.optString("body");
+                        m.mediaUrl = o.optString("media");
+                        m.kind = o.optString("kind", "text");
+                        m.at = o.optLong("at", System.currentTimeMillis());
+                        m.mine = false;
+                        Store.get(FavoritesActivity.this).addFav(m);
+                    }
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() { render(); }
+                    });
+                } catch (Exception ignored) { }
+            }
+        }, "yunye-favsync").start();
     }
 
     private void render() {
@@ -74,10 +108,7 @@ public class FavoritesActivity extends Activity {
         list.removeAllViews();
         List<Store.Msg> favs = Store.get(this).favs();
         if (favs.isEmpty()) {
-            TextView t = Ui.text(this, "还没有收藏内容。在聊天里长按消息 → 收藏", 13, Ui.TEXT_HINT);
-            t.setPadding(Ui.dp(this, 16), Ui.dp(this, 24), Ui.dp(this, 16), Ui.dp(this, 24));
-            t.setGravity(Gravity.CENTER);
-            list.addView(t);
+            list.addView(Ui.empty(this, Ui.Ico.STAR, "还没有收藏", "在聊天里长按消息 → 收藏，换设备也能看到"));
             return;
         }
         for (final Store.Msg m : favs) {

@@ -35,6 +35,7 @@ public class GroupActivity extends Activity {
     private JSONObject info;
     private LinearLayout body;
     private final Handler ui = new Handler(Looper.getMainLooper());
+    private int uploadKind = 1;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -392,7 +393,12 @@ public class GroupActivity extends Activity {
                     @Override public void run() {
                         if (e2 != null) { Toast.makeText(GroupActivity.this, e2, Toast.LENGTH_SHORT).show(); return; }
                         if (its.length == 0) {
-                            Toast.makeText(GroupActivity.this, kind.equals("image") ? "群里还没有图片" : "群里还没有文件", Toast.LENGTH_SHORT).show();
+                            new AlertDialog.Builder(GroupActivity.this)
+                                    .setTitle(kind.equals("image") ? "群相册还是空的" : "群文件还是空的")
+                                    .setNegativeButton("关闭", null)
+                                    .setPositiveButton("上传" + (kind.equals("image") ? "图片" : "文件"), new DialogInterface.OnClickListener() {
+                                        @Override public void onClick(DialogInterface d, int w) { pickUpload(kind); }
+                                    }).show();
                             return;
                         }
                         new AlertDialog.Builder(GroupActivity.this)
@@ -414,6 +420,9 @@ public class GroupActivity extends Activity {
                                             Toast.makeText(GroupActivity.this, "开始下载", Toast.LENGTH_SHORT).show();
                                         }
                                     }
+                                })
+                                .setNeutralButton("上传" + (kind.equals("image") ? "图片" : "文件"), new DialogInterface.OnClickListener() {
+                                    @Override public void onClick(DialogInterface d, int w) { pickUpload(kind); }
                                 })
                                 .setNegativeButton("关闭", null).show();
                     }
@@ -493,5 +502,51 @@ public class GroupActivity extends Activity {
                         }, "yunye-transfer").start();
                     }
                 }).setNegativeButton("取消", null).show();
+    }
+    /** 选文件/图片并上传到群里（发一条媒体消息，群文件列表即从消息表读取）。 */
+    private void pickUpload(String kind) {
+        uploadKind = kind.equals("image") ? 2 : 1;
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.setType(kind.equals("image") ? "image/*" : "*/*");
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(i, 301);
+    }
+
+    @Override protected void onActivityResult(int req, int rc, Intent data) {
+        super.onActivityResult(req, rc, data);
+        if (req != 301 || rc != RESULT_OK || data == null || data.getData() == null) return;
+        final android.net.Uri uri = data.getData();
+        final String kind = uploadKind == 2 ? "image" : "file";
+        Toast.makeText(this, "上传中…", Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                String err = null;
+                try {
+                    java.io.InputStream is = getContentResolver().openInputStream(uri);
+                    java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+                    is.close();
+                    byte[] bytes = bo.toByteArray();
+                    if (bytes.length > 28 * 1024 * 1024) throw new Exception("文件超过 28MB，换个小一点的");
+                    String ext = kind.equals("image") ? ".jpg" : ".bin";
+                    String name = "yunye-" + System.currentTimeMillis() + ext;
+                    JSONObject up = Api.upload(GroupActivity.this, bytes, name, kind);
+                    String url = up.optString("url");
+                    Api.sendMedia(GroupActivity.this, conv, kind, name, url, name, bytes.length, 0,
+                            "g" + System.currentTimeMillis());
+                } catch (Exception e) {
+                    err = Api.friendly(e);
+                }
+                final String e2 = err;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        Toast.makeText(GroupActivity.this, e2 == null ? "已上传到群文件" : e2, Toast.LENGTH_SHORT).show();
+                        if (e2 == null) mediaList(kind);
+                    }
+                });
+            }
+        }, "yunye-gupload").start();
     }
 }

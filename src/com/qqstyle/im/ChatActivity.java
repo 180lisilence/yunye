@@ -604,6 +604,15 @@ public class ChatActivity extends Activity implements Store.Listener {
                     Toast.makeText(ChatActivity.this, "已撤回", Toast.LENGTH_SHORT).show();
                 } else if (act.equals("收藏")) {
                     store.addFav(m);
+                    final Store.Msg fm = m;
+                    new Thread(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                com.qqstyle.im.data.Api.favAdd(ChatActivity.this, fm.conv, fm.senderName,
+                                        fm.body, fm.mediaUrl, fm.kind, fm.at);
+                            } catch (Exception ignored) { }
+                        }
+                    }, "yunye-fav").start();
                     Toast.makeText(ChatActivity.this, "已收藏，可在「我的收藏」查看", Toast.LENGTH_SHORT).show();
                 } else if (act.equals("引用回复")) {
                     input.setText("「" + whoName(m) + "：" + m.preview() + "」\n");

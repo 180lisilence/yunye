@@ -5,6 +5,10 @@ $jdk  = 'D:\TOOL\jdk'
 $bt   = 'D:\TOOL\Android\Sdk\build-tools\35.0.0'
 $aj   = 'D:\Android\Sdk\platforms\android-34\android.jar'
 $out  = Join-Path $root 'out'
+$zx   = 'E:\new-address\qq8\lib\zxing-core.jar'
+# 版本号唯一来源：AndroidManifest.xml
+$ver  = ([regex]::Match((Get-Content (Join-Path $root 'AndroidManifest.xml') -Raw), 'android:versionName="([^"]+)"').Groups[1].Value)
+$apk  = Join-Path $root ("YunYe-$ver.apk")
 $env:JAVA_HOME = $jdk
 $env:Path = "$jdk\bin;$bt;$env:Path"
 
@@ -23,7 +27,7 @@ Write-Host '[3/6] javac 编译'
 New-Item -ItemType Directory -Force -Path (Join-Path $out 'classes') | Out-Null
 $srcs = Get-ChildItem (Join-Path $root 'src') -Recurse -Filter *.java | ForEach-Object { $_.FullName }
 $srcs += (Get-ChildItem (Join-Path $out 'gen') -Recurse -Filter *.java | ForEach-Object { $_.FullName })
-& "$jdk\bin\javac.exe" --release 8 -encoding UTF-8 -cp $aj -d (Join-Path $out 'classes') $srcs 2>&1 | Out-String | Write-Host
+& "$jdk\bin\javac.exe" --release 8 -encoding UTF-8 -cp "$aj;$zx" -d (Join-Path $out 'classes') $srcs 2>&1 | Out-String | Write-Host
 if ($LASTEXITCODE -ne 0) { throw 'javac 失败' }
 
 Write-Host '[4/6] d8 生成 classes.dex'
@@ -31,7 +35,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $out 'dex') | Out-Null
 $jar = Join-Path $out 'classes.jar'
 if (Test-Path $jar) { Remove-Item -Force $jar }
 & "$jdk\bin\jar.exe" cf $jar -C (Join-Path $out 'classes') . 
-& "$bt\d8.bat" --release --min-api 24 --lib $aj --output (Join-Path $out 'dex') $jar 2>&1 | Out-String | Write-Host
+& "$bt\d8.bat" --release --min-api 24 --lib $aj --output (Join-Path $out 'dex') $jar $zx 2>&1 | Out-String | Write-Host
 if ($LASTEXITCODE -ne 0) { throw 'd8 失败' }
 
 Write-Host '[5/6] 装包 + zipalign'
@@ -49,9 +53,8 @@ if (-not (Test-Path $ks)) {
     if ($LASTEXITCODE -ne 0) { throw 'keytool 失败' }
 }
 & "$bt\apksigner.bat" sign --ks $ks --ks-pass pass:qqstyle123 --key-pass pass:qqstyle123 --ks-key-alias qqstyle `
-    --out (Join-Path $root 'YunYe-2.2.0.apk') (Join-Path $out 'aligned.apk')
+    --out $apk (Join-Path $out 'aligned.apk')
 if ($LASTEXITCODE -ne 0) { throw 'apksigner 失败' }
-& "$bt\apksigner.bat" verify --print-certs (Join-Path $root 'YunYe-2.2.0.apk') 2>&1 | Select-Object -First 8
+& "$bt\apksigner.bat" verify --print-certs $apk 2>&1 | Select-Object -First 8
 
-$apk = Join-Path $root 'YunYe-2.2.0.apk'
 Write-Host ("BUILD OK -> {0}  {1:N0} bytes" -f $apk, (Get-Item $apk).Length)

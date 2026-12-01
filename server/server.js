@@ -576,6 +576,9 @@ app.post('/api/groups/transfer', wrap((req, res) => {
 }));
 
 /* ---------------- 动态（朋友圈） ---------------- */
+db.exec(`CREATE TABLE IF NOT EXISTS favs(id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, conv INTEGER,
+  sender TEXT, body TEXT, media TEXT, kind TEXT, at INTEGER)`);
+
 db.exec(`CREATE TABLE IF NOT EXISTS moments(id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER,
   body TEXT, img TEXT, created_at INTEGER);
   CREATE TABLE IF NOT EXISTS moment_likes(mid INTEGER, uid INTEGER, PRIMARY KEY(mid,uid));
@@ -633,6 +636,28 @@ app.get('/api/moments/comments', wrap((req, res) => {
 
 /* ---------------- 个人资料：昵称/头像/密码，多设备登录 ---------------- */
 addCol('users', 'avatar', 'TEXT');
+
+/* ---------------- 收藏（云端同步） ---------------- */
+
+app.post('/api/favs', wrap((req, res) => {
+  const u = auth(req);
+  const b = req.body || {};
+  db.prepare('INSERT INTO favs(uid,conv,sender,body,media,kind,at) VALUES(?,?,?,?,?,?,?)')
+    .run(u.uid, b.conv || 0, b.sender || '', b.body || '', b.media || '', b.kind || '', b.at || now());
+  res.json({ ok: true });
+}));
+
+app.get('/api/favs', wrap((req, res) => {
+  const u = auth(req);
+  const rows = db.prepare('SELECT conv,sender,body,media,kind,at FROM favs WHERE uid=? ORDER BY id DESC LIMIT 300').all(u.uid);
+  res.json({ items: rows.map(r => ({ conv: r.conv, sender: r.sender, body: r.body, media: r.media, kind: r.kind, at: r.at })) });
+}));
+
+app.post('/api/favs/clear', wrap((req, res) => {
+  const u = auth(req);
+  db.prepare('DELETE FROM favs WHERE uid=?').run(u.uid);
+  res.json({ ok: true });
+}));
 
 app.get('/api/me', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
