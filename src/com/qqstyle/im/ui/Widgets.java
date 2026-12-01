@@ -67,7 +67,7 @@ public final class Widgets {
         r.addView(t, tp);
         if (value != null) r.addView(Ui.text(c, value, 13, Ui.TEXT_SUB));
         TextView arrow = Ui.text(c, "›", 16, Ui.TEXT_HINT);
-        arrow.setPadding(Ui.dp(c, 4), 0, Ui.dp(c, 2), 0);
+        arrow.setPadding(Ui.dp(c, 8), 0, Ui.dp(c, 2), 0);
         r.addView(arrow);
         if (onClick != null) r.setOnClickListener(onClick);
         return r;

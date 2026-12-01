@@ -58,7 +58,8 @@ public class GroupsActivity extends Activity {
     private void render() {
         if (list == null) return;
         list.removeAllViews();
-        List<Store.Conv> convs = Store.get(this).convs();
+        List<Store.Conv> convs = com.qqstyle.im.data.Db.get(this).loadConvs();
+        if (convs.isEmpty()) convs = Store.get(this).convs();
         int count = 0;
         for (final Store.Conv c : convs) {
             if (!c.group) continue;

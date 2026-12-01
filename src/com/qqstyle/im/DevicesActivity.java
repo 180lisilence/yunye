@@ -84,15 +84,21 @@ public class DevicesActivity extends Activity {
         TextView head = Ui.text(this, "共 " + arr.length() + " 台设备在线，点击可下线其它设备", 12, Ui.TEXT_HINT);
         head.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 8));
         list.addView(head);
+        java.util.List<JSONObject> items = new java.util.ArrayList<JSONObject>();
         for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            if (o.optInt("current") == 1) items.add(0, o); else items.add(o);
+        }
+        for (int i = 0; i < items.size(); i++) {
             try {
-                JSONObject o = arr.getJSONObject(i);
+                JSONObject o = items.get(i);
                 final String full = o.optString("full");
                 final boolean current = o.optInt("current") == 1;
                 String when = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA)
                         .format(new Date(o.optLong("at")));
                 LinearLayout r = Widgets.row(this);
-                if (i >= 6) break;
+                if (i >= 6) { list.addView(Ui.text(this, "仅显示最近 6 台，其余已隐藏", 11, Ui.TEXT_HINT)); break; }
                 r.addView(new Ui.Avatar(this, current ? "本机" : "设备", Ui.BLUE, Ui.dp(this, 40)));
                 LinearLayout mid = new LinearLayout(this);
                 mid.setOrientation(LinearLayout.VERTICAL);
