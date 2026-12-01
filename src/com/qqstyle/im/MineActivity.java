@@ -113,8 +113,9 @@ public class MineActivity extends Activity {
 
         LinearLayout footer = new LinearLayout(c);
         footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
         footer.setBackgroundColor(Ui.CARD_BG);
-        footer.setPadding(0, Ui.dp(c, 12), 0, Ui.dp(c, 28));
+        footer.setPadding(0, Ui.dp(c, 12), 0, Ui.dp(c, 34));
         footer.addView(footItem(c, "设置", new View.OnClickListener() {
             @Override public void onClick(View v) { c.startActivity(new Intent(c, SettingsActivity.class)); }
         }), Ui.lpw(1));
@@ -163,7 +164,12 @@ public class MineActivity extends Activity {
         LinearLayout col = new LinearLayout(c);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER);
-        col.addView(Ui.text(c, label, 13, Ui.TEXT_SUB));
+        col.setPadding(Ui.dp(c, 2), Ui.dp(c, 2), Ui.dp(c, 2), Ui.dp(c, 2));
+        TextView t = Ui.text(c, label, 13, Ui.TEXT_SUB);
+        t.setGravity(Gravity.CENTER);
+        t.setSingleLine(true);
+        col.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         col.setOnClickListener(l);
         return col;
     }

@@ -145,7 +145,9 @@ public final class Ui {
         t.setText(s);
         t.setTextSize(sp * FONT_SCALE);
         t.setTextColor(color);
-        t.setIncludeFontPadding(false);
+        // 保留字体内边距：中文系统字体的字形上沿会超出 ascent，关掉后行高不够会把顶部笔画裁掉
+        t.setIncludeFontPadding(true);
+        t.setLineSpacing(0, 1.08f);
         return t;
     }
 

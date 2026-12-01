@@ -833,11 +833,15 @@ public class HomeActivity extends Activity implements Store.Listener {
         });
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams mp = Ui.lpw(1);
+        mid.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         mp.leftMargin = Ui.dp(this, 12);
+        mp.rightMargin = Ui.dp(this, 8);
         mid.addView(Ui.boldText(this, "动态", 17, Ui.TEXT_MAIN));
         TextView s = Ui.text(this, "关注的人最近都在发什么", 12, Ui.TEXT_SUB);
-        LinearLayout.LayoutParams sp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        s.setSingleLine(true);
+        s.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams sp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sp.topMargin = Ui.dp(this, 3);
         mid.addView(s, sp);
         top.addView(mid, mp);
