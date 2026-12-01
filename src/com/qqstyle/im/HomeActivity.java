@@ -44,6 +44,8 @@ public class HomeActivity extends Activity implements Store.Listener {
     private View mineScrim;
     private int mineW = 0;
     private Store store;
+    /** 登录失效弹窗只弹一次，避免多个请求同时 401 时叠出多个框。 */
+    private boolean authDialogShown = false;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -51,6 +53,8 @@ public class HomeActivity extends Activity implements Store.Listener {
         Ui.statusBar(this, Ui.headerTop());
         store = Store.get(this);
         store.addListener(this);
+        // 重新登录后回到首页：清掉上一轮留下的失联标记，弹窗状态不跨会话
+        if (Api.loggedIn(this)) store.clearAuthLost();
 
         rootLayer = new FrameLayout(this);
         rootLayer.setBackgroundColor(Ui.PAGE_BG);
@@ -653,9 +657,23 @@ public class HomeActivity extends Activity implements Store.Listener {
     @Override public void onNewMessages(List<Store.Msg> msgs) { }
 
     @Override public void onSyncError(String msg) {
-        if (com.qqstyle.im.data.Store.AUTH_LOST.equals(msg)) {
-            if (isFinishing()) return;
-            Ui.dialog(this).setTitle("登录已失效").setMessage("这台设备上的登录状态已被清除，需要重新登录一次。")
+        if (msg != null && msg.startsWith(com.qqstyle.im.data.Store.AUTH_LOST)) {
+            if (isFinishing() || authDialogShown) return;
+            authDialogShown = true;
+            String[] parts = msg.split("\\|");
+            String reason = parts.length > 1 ? parts[1] : "";
+            boolean hasCred = parts.length > 2 && "1".equals(parts[2]);
+            String body;
+            if ("session-not-found".equals(reason)) {
+                body = hasCred
+                        ? "这台设备已被登出（可能在别的设备上退出登录或下线了本机，也可能是服务器会话被重置）。已尝试用本机保存的账号自动重登但未成功，请手动登录一次。"
+                        : "这台设备已被登出（可能在别的设备上退出了全部登录，或服务器会话被重置），本机也没有保存登录凭证，请重新输入账号密码。";
+            } else if ("no-token".equals(reason)) {
+                body = "本机的登录信息丢失了，需要重新输入账号密码。";
+            } else {
+                body = "登录状态已失效，需要重新登录一次。本地聊天记录不会丢，登录后会自动同步。";
+            }
+            Ui.dialog(this).setTitle("登录已失效").setMessage(body)
                     .setNegativeButton("稍后", null)
                     .setPositiveButton("重新登录", new android.content.DialogInterface.OnClickListener() {
                         @Override public void onClick(android.content.DialogInterface d, int w) {
@@ -997,20 +1015,28 @@ public class HomeActivity extends Activity implements Store.Listener {
             @Override public void run() {
                 org.json.JSONArray arr = null;
                 String err = null;
+                boolean auth = false;
                 try {
                     arr = Api.moments(HomeActivity.this);
                 } catch (Exception e) {
+                    auth = Api.isAuthError(e);
                     err = Api.friendly(e);
                 }
                 final org.json.JSONArray data = arr;
                 final String error = err;
+                final boolean needLogin = auth;
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         feed.removeAllViews();
                         if (error != null) {
-                            TextView tip = feedTip(error + "，点此重试", Ui.TEXT_SUB);
+                            // 未登录/登录失效不该显示成“加载失败”，直接引导登录
+                            String text = needLogin ? "登录后即可查看最近动态，点此登录 ›" : error + "，点此重试";
+                            TextView tip = feedTip(text, needLogin ? Ui.BLUE : Ui.TEXT_SUB);
                             tip.setOnClickListener(new View.OnClickListener() {
-                                @Override public void onClick(View v) { loadFeed(feed); }
+                                @Override public void onClick(View v) {
+                                    if (needLogin) startActivity(new Intent(HomeActivity.this, LoginActivity.class));
+                                    else loadFeed(feed);
+                                }
                             });
                             feed.addView(tip, feedLp());
                             return;

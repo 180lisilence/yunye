@@ -132,6 +132,18 @@ public class LoginActivity extends Activity {
 
         TextView foot = Ui.text(this, "登录即表示同意 用户协议 · 隐私政策", 11, Ui.TEXT_HINT);
         foot.setGravity(Gravity.CENTER);
+        foot.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new android.app.AlertDialog.Builder(LoginActivity.this).setItems(
+                        new String[]{"用户协议", "隐私政策"},
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int w) {
+                                LegalActivity.open(LoginActivity.this,
+                                        w == 0 ? LegalActivity.DOC_TERMS : LegalActivity.DOC_PRIVACY);
+                            }
+                        }).setNegativeButton("关闭", null).show();
+            }
+        });
         root.addView(foot, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 30)));
 
         setContentView(root);

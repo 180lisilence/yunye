@@ -177,6 +177,12 @@ public class SettingsActivity extends Activity {
         addSetting(ab, Ui.Ico.INFO_CIRCLE, 0xFF2F7DD1, "关于云烨与帮助", "v" + Updater.currentVersion(this), true, new View.OnClickListener() {
             @Override public void onClick(View v) { aboutDialog(); }
         });
+        addSetting(ab, Ui.Ico.DOC, 0xFF8E7CFF, "用户协议", null, true, new View.OnClickListener() {
+            @Override public void onClick(View v) { LegalActivity.open(SettingsActivity.this, LegalActivity.DOC_TERMS); }
+        });
+        addSetting(ab, Ui.Ico.LOCK, 0xFF36C5A0, "隐私政策", null, true, new View.OnClickListener() {
+            @Override public void onClick(View v) { LegalActivity.open(SettingsActivity.this, LegalActivity.DOC_PRIVACY); }
+        });
 
         // 退出：独立卡片、红字、无箭头
         LinearLayout quitCard = card();
