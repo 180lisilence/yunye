@@ -228,6 +228,7 @@ public class ChatActivity extends Activity implements Store.Listener {
                 pending.add(new String[]{t, String.valueOf(System.currentTimeMillis())});
                 store.send(convId, t);
                 input.setText("");
+                com.qqstyle.im.data.Drafts.clear(ChatActivity.this, convId);
             }
         });
         emoji.setOnClickListener(new View.OnClickListener() {
@@ -244,6 +245,13 @@ public class ChatActivity extends Activity implements Store.Listener {
         });
 
         setContentView(root);
+        // 恢复上次没发出去的草稿（进来先清掉标记，出去没发再存回）
+        String draft = com.qqstyle.im.data.Drafts.get(this, convId);
+        if (draft.length() > 0) {
+            input.setText(draft);
+            input.setSelection(draft.length());
+            com.qqstyle.im.data.Drafts.clear(this, convId);
+        }
         store.setActiveConv(convId);
         store.markRead(convId);
         store.addListener(this);
@@ -837,6 +845,19 @@ public class ChatActivity extends Activity implements Store.Listener {
         });
         col.addView(content);
 
+        // 双击头像 = 拍一拍（QQ 的老玩法），只拍对方，不拍自己
+        if (!m.mine) {
+            av.setOnClickListener(new View.OnClickListener() {
+                long lastTapAt = 0;
+                @Override public void onClick(View v) {
+                    long now = System.currentTimeMillis();
+                    if (now - lastTapAt < 400) { lastTapAt = 0; sendPat(whoName(m)); return; }
+                    lastTapAt = now;
+                    Toast.makeText(ChatActivity.this, "再点一下头像可以拍一拍", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
         if (m.mine && m.status == 1) {
             TextView st = Ui.text(this, "发送中…", 10, Ui.TEXT_HINT);
             LinearLayout.LayoutParams p = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1108,6 +1129,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         if (canRecall) items.add("撤回");
         items.add("收藏");
         items.add("引用回复");
+        items.add("转发");
         items.add("删除");
         final String[] arr = items.toArray(new String[0]);
         Ui.dialog(this).setItems(arr, new DialogInterface.OnClickListener() {
@@ -1141,13 +1163,64 @@ public class ChatActivity extends Activity implements Store.Listener {
                 } else if (act.equals("删除")) {
                     Db.get(ChatActivity.this).deleteMsg(m.id);
                     renderHistory();
+                } else if (act.equals("转发")) {
+                    forward(m);
                 }
             }
         }).show();
     }
 
+    /** 转发：选一个已有会话，文本按原样重发，图片/文件/语音带上原 media 信息。 */
+    private void forward(final Store.Msg m) {
+        final List<Store.Conv> targets = new ArrayList<Store.Conv>();
+        for (Store.Conv c : store.convs()) {
+            if (c.id != convId) targets.add(c);
+        }
+        if (targets.size() == 0) {
+            Toast.makeText(this, "没有可转发的会话", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] names = new String[targets.size()];
+        for (int i = 0; i < names.length; i++) {
+            Store.Conv c = targets.get(i);
+            names[i] = (c.group ? "👥 " : "") + c.name;
+        }
+        Ui.dialog(this).setTitle("转发到").setItems(names, new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int which) {
+                Store.Conv t = targets.get(which);
+                String kind = m.kind == null ? "text" : m.kind;
+                if (kind.equals("text")) {
+                    String body = m.body == null ? "" : m.body;
+                    if (body.trim().length() == 0) return;
+                    store.send(t.id, body);
+                } else if (kind.equals("image") || kind.equals("file") || kind.equals("voice")) {
+                    store.sendMedia(t.id, kind, m.body, m.mediaUrl, m.mediaName, m.mediaSize, m.mediaDur);
+                } else {
+                    Toast.makeText(ChatActivity.this, "这条消息不支持转发", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Toast.makeText(ChatActivity.this, "已转发到「" + t.name + "」", Toast.LENGTH_SHORT).show();
+            }
+        }).show();
+    }
+
+    /** 拍一拍：走 pat 消息类型，双方都显示成一条居中小字提示。 */
+    private void sendPat(String target) {
+        String me = Api.nickname(this);
+        if (me == null || me.length() == 0) me = "我";
+        store.sendMedia(convId, "pat", me + " 拍了拍 " + target, null, null, 0, 0);
+    }
+
     private View buildContent(Store.Msg m) {
         String kind = m.kind == null ? "text" : m.kind;
+        if (kind.equals("pat")) {
+            String t = m.body == null ? "" : m.body;
+            if (t.length() > 64) t = t.substring(0, 64) + "…";
+            TextView tv = Ui.text(this, t, 12, Ui.TEXT_SUB);
+            tv.setGravity(Gravity.CENTER);
+            tv.setSingleLine(false);
+            return tv;
+        }
         if (kind.equals("call")) {
             String label = "通话记录";
             try {
@@ -1337,6 +1410,7 @@ public class ChatActivity extends Activity implements Store.Listener {
     @Override protected void onPause() {
         super.onPause();
         com.qqstyle.im.data.Foreground.leave();
+        if (input != null) com.qqstyle.im.data.Drafts.put(this, convId, input.getText().toString());
     }
 
     @Override protected void onDestroy() {

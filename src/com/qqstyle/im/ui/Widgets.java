@@ -56,6 +56,35 @@ public final class Widgets {
         return new LinearLayout.LayoutParams(w, h);
     }
 
+    /** 搜索结果分组标题。 */
+    public static TextView searchSection(Context c, String text) {
+        TextView t = section(c, text);
+        t.setPadding(Ui.dp(c, 16), Ui.dp(c, 12), Ui.dp(c, 16), Ui.dp(c, 6));
+        return t;
+    }
+
+    /** 搜索结果行：主标题（或消息内容）+ 副标题 + 点击进会话。 */
+    public static LinearLayout searchRow(Context c, String title, String sub, View.OnClickListener l) {
+        LinearLayout r = new LinearLayout(c);
+        r.setOrientation(LinearLayout.VERTICAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setBackground(ripple(c, Ui.CARD_BG));
+        r.setPadding(Ui.dp(c, 16), Ui.dp(c, 10), Ui.dp(c, 16), Ui.dp(c, 10));
+        TextView t = Ui.text(c, title == null ? "" : title, 14.5f, Ui.TEXT_MAIN);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        r.addView(t);
+        TextView s = Ui.text(c, sub == null ? "" : sub, 12, Ui.TEXT_SUB);
+        s.setSingleLine(true);
+        s.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams p = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.topMargin = Ui.dp(c, 2);
+        r.addView(s, p);
+        if (l != null) r.setOnClickListener(l);
+        r.addView(Ui.divider(c));
+        return r;
+    }
+
     /** 通用设置行：彩色图标 + 标题 + 右侧值 + 箭头。 */
     public static LinearLayout settingRow(Context c, int icoType, int color, String title,
                                           String value, View.OnClickListener onClick) {

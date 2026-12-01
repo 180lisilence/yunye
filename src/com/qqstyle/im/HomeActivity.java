@@ -80,7 +80,7 @@ public class HomeActivity extends Activity implements Store.Listener {
         bar.addView(search, Ui.lp(Ui.dp(this, 24), Ui.dp(this, 24)));
         search.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                Toast.makeText(HomeActivity.this, "搜索（骨架示意）", Toast.LENGTH_SHORT).show();
+                startActivity(new Intent(HomeActivity.this, SearchActivity.class));
             }
         });
 
@@ -433,6 +433,9 @@ public class HomeActivity extends Activity implements Store.Listener {
         pill.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
         pill.addView(new Ui.Ico(this, Ui.Ico.SEARCH, Ui.dp(this, 16)).tint(Ui.TEXT_HINT));
         pill.addView(Ui.text(this, " 搜索", 13, Ui.TEXT_HINT));
+        pill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(HomeActivity.this, SearchActivity.class)); }
+        });
         searchRow.addView(pill, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 32)));
         list.addView(searchRow);
         list.addView(Ui.divider(this));
@@ -465,6 +468,11 @@ public class HomeActivity extends Activity implements Store.Listener {
                         : bucket == 0 ? "今天" : bucket == 1 ? "昨天" : "更早"));
             }
             String pv = (c.muted ? "🔕 " : "") + c.preview();
+            if (com.qqstyle.im.data.Drafts.has(this, c.id)) {
+                String d = com.qqstyle.im.data.Drafts.get(this, c.id).trim();
+                if (d.length() > 24) d = d.substring(0, 24) + "…";
+                pv = "[草稿] " + d;
+            }
             View r = Widgets.convRow(this, (c.pinned ? "📌 " : "") + c.name, pv, c.time(), c.unread, c.color, c.group,
                     new View.OnClickListener() {
                         @Override public void onClick(View v) {

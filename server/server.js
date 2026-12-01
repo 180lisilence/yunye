@@ -226,22 +226,23 @@ app.post('/api/messages', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const conv = Number(req.body.conv);
   const body = String(req.body.body || '').trim();
-  const kind = ['text', 'image', 'file', 'voice'].includes(String(req.body.kind)) ? String(req.body.kind) : 'text';
+  const kind = ['text', 'image', 'file', 'voice', 'pat'].includes(String(req.body.kind)) ? String(req.body.kind) : 'text';
   const media = req.body.media || {};
   const clientId = req.body.clientId ? String(req.body.clientId) : null;
   if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
   if (!body && kind === 'text') return res.status(400).json({ error: 'empty' });
   if (body.length > 4000) return res.status(413).json({ error: 'too-long' });
-  if (kind !== 'text' && !media.url) return res.status(400).json({ error: 'no-media' });
+  const needMedia = kind === 'image' || kind === 'file' || kind === 'voice';
+  if (needMedia && !media.url) return res.status(400).json({ error: 'no-media' });
   if (clientId) {
     const dup = db.prepare('SELECT * FROM messages WHERE sender=? AND client_id=?').get(u.uid, clientId);
     if (dup) return res.json({ message: shape(dup, u.uid), duplicate: true });
   }
   const id = db.prepare(`INSERT INTO messages(conv,sender,kind,body,client_id,created_at,media_url,media_name,media_size,media_dur)
       VALUES(?,?,?,?,?,?,?,?,?,?)`).run(conv, u.uid, kind, body, clientId, now(),
-      kind === 'text' ? null : String(media.url),
-      kind === 'text' ? null : String(media.name || ''),
-      kind === 'text' ? 0 : Number(media.size || 0),
+      needMedia ? String(media.url) : null,
+      needMedia ? String(media.name || '') : null,
+      needMedia ? Number(media.size || 0) : 0,
       Number(media.dur || 0)).lastInsertRowid;
   const cur = q.getRead.get(conv, u.uid);
   q.setRead.run(conv, u.uid, Math.max(cur ? cur.last_id : 0, Number(id)));
