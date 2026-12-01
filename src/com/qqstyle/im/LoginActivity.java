@@ -211,7 +211,7 @@ public class LoginActivity extends Activity {
         box.addView(nick, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
         box.addView(pwd, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
 
-        new AlertDialog.Builder(this)
+        Ui.dialog(this)
                 .setTitle("注册云烨账号")
                 .setView(box)
                 .setNegativeButton("取消", null)

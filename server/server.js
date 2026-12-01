@@ -260,6 +260,22 @@ app.post('/api/read', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
+app.post('/api/typing', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const conv = Number(req.body.conv);
+  if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
+  db.prepare('INSERT INTO typing(conv,uid,at) VALUES(?,?,?) ON CONFLICT(conv,uid) DO UPDATE SET at=excluded.at')
+    .run(conv, u.uid, now());
+  res.json({ ok: true });
+}));
+
+app.get('/api/typing', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const conv = Number(req.query.conv);
+  const rows = db.prepare('SELECT uid,at FROM typing WHERE conv=? AND at>?').all(conv, now() - 8000);
+  res.json({ items: rows.filter(r => r.uid !== u.uid).map(r => r.uid) });
+}));
+
 app.get('/api/reads', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const conv = Number(req.query.conv);

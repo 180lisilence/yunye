@@ -156,7 +156,7 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
         release();
         boolean isUrl = text.startsWith("http://") || text.startsWith("https://");
         boolean isAccount = text.matches("[A-Za-z0-9_]{2,20}") && !isUrl;
-        AlertDialog.Builder b = new AlertDialog.Builder(this)
+        AlertDialog.Builder b = Ui.dialog(this)
                 .setTitle("扫描结果")
                 .setMessage(text);
         if (isUrl) {

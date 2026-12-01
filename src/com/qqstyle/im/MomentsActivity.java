@@ -239,7 +239,7 @@ public class MomentsActivity extends Activity {
                         final EditText e = new EditText(MomentsActivity.this);
                         e.setHint("写条评论…");
                         e.setInputType(InputType.TYPE_CLASS_TEXT);
-                        new AlertDialog.Builder(MomentsActivity.this)
+                        Ui.dialog(MomentsActivity.this)
                                 .setTitle("评论")
                                 .setMessage(text)
                                 .setView(e)
@@ -288,7 +288,7 @@ public class MomentsActivity extends Activity {
             }
         });
         box.addView(pic);
-        new AlertDialog.Builder(this).setTitle("发布动态").setView(box)
+        Ui.dialog(this).setTitle("发布动态").setView(box)
                 .setPositiveButton("发布", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         final String body = e.getText().toString().trim();

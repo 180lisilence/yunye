@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Vibrator;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
+import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -30,6 +34,8 @@ public class CallActivity extends Activity {
     private TextView status, timer;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private boolean ended = false;
+    private Ringtone ringtone;
+    private Vibrator vibrator;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -90,6 +96,7 @@ public class CallActivity extends Activity {
         setContentView(root);
 
         startedAt = System.currentTimeMillis();
+        startRinging();
         sendSignal("ring");
         ui.postDelayed(new Runnable() {
             @Override public void run() {
@@ -106,9 +113,35 @@ public class CallActivity extends Activity {
         ui.postDelayed(new Runnable() { @Override public void run() { tick(); } }, 1000);
     }
 
+    /** 呼叫阶段：响铃 + 震动，接听/挂断/页面销毁时停掉。 */
+    private void startRinging() {
+        try {
+            Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+            ringtone = RingtoneManager.getRingtone(this, uri);
+            if (ringtone != null) {
+                if (android.os.Build.VERSION.SDK_INT >= 28) ringtone.setLooping(true);
+                ringtone.play();
+            }
+        } catch (Exception ignored) { }
+        try {
+            vibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+            if (vibrator != null && vibrator.hasVibrator()) {
+                vibrator.vibrate(new long[]{0, 600, 600}, 0);
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void stopRinging() {
+        try { if (ringtone != null && ringtone.isPlaying()) ringtone.stop(); } catch (Exception ignored) { }
+        try { if (vibrator != null) vibrator.cancel(); } catch (Exception ignored) { }
+        ringtone = null;
+        vibrator = null;
+    }
+
     private void finishCall() {
         if (ended) return;
         ended = true;
+        stopRinging();
         long dur = (System.currentTimeMillis() - startedAt) / 1000;
         sendSignal("end:" + dur);
         finish();

@@ -33,6 +33,49 @@ public class SettingsActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private TextView nameView, noView;
 
+    /** 把最近一次崩溃日志展示出来，可一键复制反馈。 */
+    private void exportCrash() {
+        try {
+            java.io.File dir = getExternalFilesDir(null);
+            if (dir == null) dir = getFilesDir();
+            java.io.File[] fs = dir.listFiles(new java.io.FilenameFilter() {
+                @Override public boolean accept(java.io.File d, String n) { return n.startsWith("crash-"); }
+            });
+            if (fs == null || fs.length == 0) {
+                Ui.dialog(this).setTitle("崩溃日志").setMessage("没有发现崩溃记录，运行正常").setPositiveButton("好", null).show();
+                return;
+            }
+            java.util.Arrays.sort(fs, new java.util.Comparator<java.io.File>() {
+                @Override public int compare(java.io.File a, java.io.File b) { return b.getName().compareTo(a.getName()); }
+            });
+            StringBuilder sb = new StringBuilder();
+            int shown = Math.min(3, fs.length);
+            sb.append("共 ").append(fs.length).append(" 个记录，展示最近 ").append(shown).append(" 个\n\n");
+            for (int i = 0; i < shown; i++) {
+                sb.append("=== ").append(fs[i].getName()).append(" ===\n");
+                byte[] buf = new byte[(int) fs[i].length()];
+                java.io.FileInputStream in = new java.io.FileInputStream(fs[i]);
+                in.read(buf);
+                in.close();
+                sb.append(new String(buf, "UTF-8")).append("\n");
+            }
+            final String text = sb.toString();
+            Ui.dialog(this).setTitle("崩溃日志")
+                    .setMessage(text.length() > 4000 ? text.substring(0, 4000) + "\n…" : text)
+                    .setNegativeButton("关闭", null)
+                    .setPositiveButton("复制", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            android.content.ClipboardManager cm =
+                                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("yunye-crash", text));
+                            Toast.makeText(SettingsActivity.this, "已复制，可直接粘贴给开发者", Toast.LENGTH_SHORT).show();
+                        }
+                    }).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "读取失败：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
@@ -116,13 +159,18 @@ public class SettingsActivity extends Activity {
             @Override public void onClick(View v) { confirmClearAll(); }
         }));
         list.addView(Ui.divider(this));
+        list.addView(Widgets.settingRow(this, Ui.Ico.INFO, 0xFF9B7BFF, "导出崩溃日志", null,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { exportCrash(); }
+                }));
+        list.addView(Ui.divider(this));
         list.addView(Widgets.settingRow(this, Ui.Ico.REFRESH, 0xFF2F7DD1, "检查更新", "当前 " + Updater.currentVersion(this), new View.OnClickListener() {
             @Override public void onClick(View v) { Updater.check(SettingsActivity.this, true); }
         }));
         list.addView(Ui.divider(this));
         list.addView(Widgets.settingRow(this, Ui.Ico.INFO_CIRCLE, 0xFF2F7DD1, "关于 云烨", "v" + Updater.currentVersion(this), new View.OnClickListener() {
             @Override public void onClick(View v) {
-                new AlertDialog.Builder(SettingsActivity.this).setTitle("云烨 v" + Updater.currentVersion(SettingsActivity.this))
+                Ui.dialog(SettingsActivity.this).setTitle("云烨 v" + Updater.currentVersion(SettingsActivity.this))
                         .setMessage("一个自建即时通讯客户端。\n服务端 Node + SQLite，支持多设备登录、图片/文件/语音消息、群聊、动态与主题包。")
                         .setPositiveButton("知道了", null).show();
             }
@@ -135,7 +183,7 @@ public class SettingsActivity extends Activity {
         quit.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 16));
         quit.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                new AlertDialog.Builder(SettingsActivity.this)
+                Ui.dialog(SettingsActivity.this)
                         .setTitle("退出登录")
                         .setMessage("退出后需要重新输入账号密码，本机聊天记录会保留。")
                         .setNegativeButton("取消", null)
@@ -176,7 +224,7 @@ public class SettingsActivity extends Activity {
     private void pickFont() {
         final String[] names = {"小", "标准", "较大", "大"};
         final float[] vals = {0.88f, 1.0f, 1.12f, 1.25f};
-        new AlertDialog.Builder(this).setTitle("字体大小").setItems(names, new DialogInterface.OnClickListener() {
+        Ui.dialog(this).setTitle("字体大小").setItems(names, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int which) {
                 Prefs.setFont(SettingsActivity.this, vals[which]);
                 Toast.makeText(SettingsActivity.this, "字体：" + names[which], Toast.LENGTH_SHORT).show();
@@ -186,7 +234,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void confirmClearAll() {
-        new AlertDialog.Builder(this).setTitle("清空聊天记录")
+        Ui.dialog(this).setTitle("清空聊天记录")
                 .setMessage("将删除本机所有会话消息（服务器记录保留），确定？")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("清空", new DialogInterface.OnClickListener() {
@@ -225,7 +273,7 @@ public class SettingsActivity extends Activity {
                         }
                         ArrayAdapter<String> ad = new ArrayAdapter<String>(SettingsActivity.this,
                                 android.R.layout.simple_list_item_1, its);
-                        new AlertDialog.Builder(SettingsActivity.this)
+                        Ui.dialog(SettingsActivity.this)
                                 .setTitle("在线设备（点击可下线其他设备）")
                                 .setAdapter(ad, new DialogInterface.OnClickListener() {
                                     @Override public void onClick(DialogInterface d, int which) {

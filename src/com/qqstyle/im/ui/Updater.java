@@ -160,7 +160,7 @@ public final class Updater {
     }
 
     private static void showDialog(final Activity act, final Info info) {
-        new AlertDialog.Builder(act)
+        Ui.dialog(act)
                 .setTitle("发现新版本 " + info.name)
                 .setMessage("当前版本 " + currentVersion(act) + "\n\n"
                         + (info.note.length() > 0 ? info.note : "修复问题与体验优化")

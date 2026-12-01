@@ -237,7 +237,7 @@ public class GroupActivity extends Activity {
     private void editName() {
         final EditText e = new EditText(this);
         e.setText(info.optString("name"));
-        new AlertDialog.Builder(this).setTitle("修改群名称").setView(e)
+        Ui.dialog(this).setTitle("修改群名称").setView(e)
                 .setPositiveButton("保存", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         final String nm = e.getText().toString().trim();
@@ -264,7 +264,7 @@ public class GroupActivity extends Activity {
         if (info.optLong("owner") != Api.uid(this)) return;
         final EditText e = new EditText(this);
         e.setText(info.optString("announce"));
-        new AlertDialog.Builder(this).setTitle("群公告").setView(e)
+        Ui.dialog(this).setTitle("群公告").setView(e)
                 .setPositiveButton("发布", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         final String txt = e.getText().toString().trim();
@@ -318,7 +318,7 @@ public class GroupActivity extends Activity {
     private void showInviteDialog(final List<Long> ids, final List<String> names) {
         if (ids.isEmpty()) { Toast.makeText(this, "没有可邀请的好友", Toast.LENGTH_SHORT).show(); return; }
         final boolean[] checked = new boolean[ids.size()];
-        new AlertDialog.Builder(this).setTitle("选择要邀请的好友")
+        Ui.dialog(this).setTitle("选择要邀请的好友")
                 .setMultiChoiceItems(names.toArray(new String[0]), checked,
                         new DialogInterface.OnMultiChoiceClickListener() {
                             @Override public void onClick(DialogInterface d, int which, boolean on) { checked[which] = on; }
@@ -347,7 +347,7 @@ public class GroupActivity extends Activity {
     }
 
     private void confirmKick(final long uid, String nm) {
-        new AlertDialog.Builder(this).setTitle("移出成员").setMessage("确定将「" + nm + "」移出群聊？")
+        Ui.dialog(this).setTitle("移出成员").setMessage("确定将「" + nm + "」移出群聊？")
                 .setPositiveButton("移出", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         new Thread(new Runnable() {
@@ -369,7 +369,7 @@ public class GroupActivity extends Activity {
     }
 
     private void confirmLeave() {
-        new AlertDialog.Builder(this).setTitle("退出群聊").setMessage("退出后将不再接收该群消息，确定退出？")
+        Ui.dialog(this).setTitle("退出群聊").setMessage("退出后将不再接收该群消息，确定退出？")
                 .setPositiveButton("退出", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         new Thread(new Runnable() {
@@ -422,7 +422,7 @@ public class GroupActivity extends Activity {
                     @Override public void run() {
                         if (e2 != null) { Toast.makeText(GroupActivity.this, e2, Toast.LENGTH_SHORT).show(); return; }
                         if (its.length == 0) {
-                            new AlertDialog.Builder(GroupActivity.this)
+                            Ui.dialog(GroupActivity.this)
                                     .setTitle(kind.equals("image") ? "群相册还是空的" : "群文件还是空的")
                                     .setNegativeButton("关闭", null)
                                     .setPositiveButton("上传" + (kind.equals("image") ? "图片" : "文件"), new DialogInterface.OnClickListener() {
@@ -430,7 +430,7 @@ public class GroupActivity extends Activity {
                                     }).show();
                             return;
                         }
-                        new AlertDialog.Builder(GroupActivity.this)
+                        Ui.dialog(GroupActivity.this)
                                 .setTitle(kind.equals("image") ? "群相册" : "群文件")
                                 .setItems(its, new DialogInterface.OnClickListener() {
                                     @Override public void onClick(DialogInterface d, int which) {
@@ -469,7 +469,7 @@ public class GroupActivity extends Activity {
         String[] acts = owner
                 ? new String[]{"查看资料", "禁言 10 分钟", "禁言 1 小时", "解除禁言", "移出群聊", "转让群主"}
                 : new String[]{"查看资料"};
-        new AlertDialog.Builder(this).setTitle(nm).setItems(acts, new DialogInterface.OnClickListener() {
+        Ui.dialog(this).setTitle(nm).setItems(acts, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int which) {
                 if (which == 0) {
                     Intent i = new Intent(GroupActivity.this, ProfileActivity.class);
@@ -507,7 +507,7 @@ public class GroupActivity extends Activity {
     }
 
     private void transfer(final long uid, final String nm) {
-        new AlertDialog.Builder(this).setTitle("转让群主")
+        Ui.dialog(this).setTitle("转让群主")
                 .setMessage("把群主转让给「" + nm + "」？转让后你将成为普通成员。")
                 .setPositiveButton("转让", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {

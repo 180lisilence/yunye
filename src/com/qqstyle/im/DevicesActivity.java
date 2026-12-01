@@ -115,7 +115,7 @@ public class DevicesActivity extends Activity {
     }
 
     private void confirmKick(final String token) {
-        new AlertDialog.Builder(this).setTitle("下线设备").setMessage("被下线的设备需要重新登录，确定？")
+        Ui.dialog(this).setTitle("下线设备").setMessage("被下线的设备需要重新登录，确定？")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("下线", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {

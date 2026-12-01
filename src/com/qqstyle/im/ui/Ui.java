@@ -139,6 +139,14 @@ public final class Ui {
         return t;
     }
 
+    /** 跟随深浅色主题的弹窗构造器：系统弹窗默认是否白底，深色下换暗色主题。 */
+    public static android.app.AlertDialog.Builder dialog(Context c) {
+        int theme = com.qqstyle.im.data.Prefs.dark(c)
+                ? android.R.style.Theme_Material_Dialog_Alert
+                : android.R.style.Theme_Material_Light_Dialog_Alert;
+        return new android.app.AlertDialog.Builder(c, theme);
+    }
+
     /** 空态：大圆图标 + 标题 + 说明，统一所有「还没有内容」的页面。 */
     public static LinearLayout empty(Context c, int icoType, String title, String sub) {
         LinearLayout box = new LinearLayout(c);

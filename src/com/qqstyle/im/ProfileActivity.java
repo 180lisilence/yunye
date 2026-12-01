@@ -245,7 +245,7 @@ public class ProfileActivity extends Activity {
     private void editNickname() {
         final EditText e = new EditText(this);
         e.setText(name);
-        new AlertDialog.Builder(this).setTitle("修改昵称").setView(e)
+        Ui.dialog(this).setTitle("修改昵称").setView(e)
                 .setPositiveButton("保存", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         final String nm = e.getText().toString().trim();
@@ -279,7 +279,7 @@ public class ProfileActivity extends Activity {
         newP.setHint("新密码（至少 6 位）");
         box.addView(oldP);
         box.addView(newP);
-        new AlertDialog.Builder(this).setTitle("修改密码").setView(box)
+        Ui.dialog(this).setTitle("修改密码").setView(box)
                 .setPositiveButton("确定", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         runApi(new ApiCall() {
@@ -294,7 +294,7 @@ public class ProfileActivity extends Activity {
     private void editRemark() {
         final EditText e = new EditText(this);
         e.setHint("备注名，如 老王");
-        new AlertDialog.Builder(this).setTitle("设置备注").setView(e)
+        Ui.dialog(this).setTitle("设置备注").setView(e)
                 .setPositiveButton("保存", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         final String r = e.getText().toString().trim();
@@ -308,7 +308,7 @@ public class ProfileActivity extends Activity {
     }
 
     private void confirmDelete() {
-        new AlertDialog.Builder(this).setTitle("删除好友")
+        Ui.dialog(this).setTitle("删除好友")
                 .setMessage("删除后将不再互为好友，聊天记录保留，确定删除？")
                 .setPositiveButton("删除", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {

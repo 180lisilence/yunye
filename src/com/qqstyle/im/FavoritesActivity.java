@@ -42,7 +42,7 @@ public class FavoritesActivity extends Activity {
         clear.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
         clear.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                new AlertDialog.Builder(FavoritesActivity.this).setTitle("清空收藏")
+                Ui.dialog(FavoritesActivity.this).setTitle("清空收藏")
                         .setMessage("删除本机全部收藏内容？")
                         .setNegativeButton("取消", null)
                         .setPositiveButton("清空", new DialogInterface.OnClickListener() {

@@ -50,6 +50,9 @@ public class ChatActivity extends Activity implements Store.Listener {
     /** 其他成员各自的已读位置（uid -> lastId），用于「已读 / 已读 N 人」。 */
     private final java.util.Map<Long, Long> peerReads = new java.util.HashMap<Long, Long>();
     private final java.util.Set<Long> callPrompted = new java.util.HashSet<Long>();
+    private long lastTypingAt = 0;
+    private final android.os.Handler typingHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean typingPolling = false;
     private volatile boolean readsBusy = false;
 
     private static final int REQ_IMAGES = 1001;
@@ -110,6 +113,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         bar.addView(callBtn);
         bar.addView(moreBtn);
         root.addView(bar);
+        if (group) loadAnnounceBanner(root);
 
         sv = new ScrollView(this);
         sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -134,6 +138,21 @@ public class ChatActivity extends Activity implements Store.Listener {
 
         input = new EditText(this);
         input.setHint("输入消息");
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable e) {
+                long t = System.currentTimeMillis();
+                if (t - lastTypingAt < 3000) return;
+                if (e.toString().trim().length() == 0) return;
+                lastTypingAt = t;
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        try { Api.typing(ChatActivity.this, convId); } catch (Exception ignored) { }
+                    }
+                }, "yunye-typing").start();
+            }
+        });
         input.setTextSize(15);
         input.setHintTextColor(Ui.TEXT_HINT);
         input.setBackground(Ui.round(Ui.PAGE_BG, Ui.dp(this, Ui.BUBBLE_RADIUS + 10)));
@@ -210,7 +229,7 @@ public class ChatActivity extends Activity implements Store.Listener {
 
     private void showChatMenu() {
         String[] items = group ? new String[]{"搜索聊天记录", "查看群设置"} : new String[]{"搜索聊天记录", "查看资料"};
-        new AlertDialog.Builder(this).setItems(items, new DialogInterface.OnClickListener() {
+        Ui.dialog(this).setItems(items, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int which) {
                 if (which == 0) searchChat();
                 else {
@@ -228,7 +247,7 @@ public class ChatActivity extends Activity implements Store.Listener {
     private void searchChat() {
         final EditText e = new EditText(this);
         e.setHint("输入关键词，搜本会话记录");
-        new AlertDialog.Builder(this).setTitle("搜索聊天记录").setView(e)
+        Ui.dialog(this).setTitle("搜索聊天记录").setView(e)
                 .setPositiveButton("搜索", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         String kw = e.getText().toString().trim();
@@ -249,7 +268,7 @@ public class ChatActivity extends Activity implements Store.Listener {
             Store.Msg m = found.get(i);
             lines[i] = timeOf(m.at) + "  " + whoName(m) + "：" + m.preview();
         }
-        new AlertDialog.Builder(this).setTitle("共 " + found.size() + " 条").setItems(lines, null)
+        Ui.dialog(this).setTitle("共 " + found.size() + " 条").setItems(lines, null)
                 .setPositiveButton("关闭", null).show();
     }
 
@@ -501,7 +520,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         }
         long lastAt = msgs.get(0).at;
         for (Store.Msg m : msgs) {
-            if (m.at - lastAt > 6 * 60 * 1000L) addTimeHeader(dayOf(m.at));
+            if (!sameDay(lastAt, m.at) || m.at - lastAt > 10 * 60 * 1000L) addTimeHeader(dayOf(m.at));
             lastAt = m.at;
             addBubble(m);
             if ("call".equals(m.kind)) handleCallMessage(m);
@@ -510,6 +529,15 @@ public class ChatActivity extends Activity implements Store.Listener {
         sv.post(new Runnable() {
             @Override public void run() { sv.fullScroll(View.FOCUS_DOWN); }
         });
+    }
+
+    private boolean sameDay(long a, long b) {
+        java.util.Calendar c1 = java.util.Calendar.getInstance();
+        java.util.Calendar c2 = java.util.Calendar.getInstance();
+        c1.setTimeInMillis(a);
+        c2.setTimeInMillis(b);
+        return c1.get(java.util.Calendar.YEAR) == c2.get(java.util.Calendar.YEAR)
+                && c1.get(java.util.Calendar.DAY_OF_YEAR) == c2.get(java.util.Calendar.DAY_OF_YEAR);
     }
 
     private String dayOf(long at) {
@@ -572,6 +600,10 @@ public class ChatActivity extends Activity implements Store.Listener {
                     readCount(m.id) > 0 ? Ui.TEXT_SUB : Ui.TEXT_HINT);
             LinearLayout.LayoutParams p = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             p.topMargin = Ui.dp(this, 3);
+            final long midForLabel = m.id;
+            st.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { showReadList(midForLabel); }
+            });
             col.addView(st, p);
         } else if (m.mine && m.status == 2) {
             TextView st = Ui.text(this, "⚠ 发送失败，点击重发", 10, 0xFFE05B5B);
@@ -595,10 +627,38 @@ public class ChatActivity extends Activity implements Store.Listener {
         });
     }
 
+    /** 群公告横幅：有公告才显示，点一下看全文。 */
+    private void loadAnnounceBanner(final LinearLayout root) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    final org.json.JSONObject info = Api.groupInfo(ChatActivity.this, convId);
+                    final String ann = info.optString("announce");
+                    if (ann == null || ann.trim().length() == 0) return;
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() { showAnnounceBanner(root, ann); }
+                    });
+                } catch (Exception ignored) { }
+            }
+        }, "yunye-ann").start();
+    }
+
+    private void showAnnounceBanner(LinearLayout root, final String ann) {
+        final TextView banner = Ui.text(this, "📌 群公告：" + ann, 12, Ui.TEXT_SUB);
+        banner.setSingleLine(true);
+        banner.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        banner.setPadding(Ui.dp(this, 14), Ui.dp(this, 7), Ui.dp(this, 14), Ui.dp(this, 7));
+        banner.setBackgroundColor(Ui.blend(Ui.BLUE, Ui.CARD_BG, 0.12f));
+        banner.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { Ui.dialog(ChatActivity.this).setTitle("群公告").setMessage(ann).setPositiveButton("知道了", null).show(); }
+        });
+        root.addView(banner, 1);
+    }
+
     /** 选语音还是视频（都只走信令）。 */
     private void pickCall() {
         String[] items = {"语音通话", "视频通话"};
-        new AlertDialog.Builder(this).setTitle("发起通话").setItems(items, new DialogInterface.OnClickListener() {
+        Ui.dialog(this).setTitle("发起通话").setItems(items, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int w) {
                 startCall(w == 0 ? "voice" : "video", true);
             }
@@ -628,7 +688,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         if (state.startsWith("ring") && !callPrompted.contains(Long.valueOf(m.id))) {
             callPrompted.add(Long.valueOf(m.id));
             final String t = type;
-            new AlertDialog.Builder(this)
+            Ui.dialog(this)
                     .setTitle((type.equals("video") ? "视频" : "语音") + "通话邀请")
                     .setMessage(name + " 邀请你通话（当前版本仅信令，不含音视频）")
                     .setNegativeButton("拒绝", null)
@@ -666,6 +726,75 @@ public class ChatActivity extends Activity implements Store.Listener {
                 }
             }
         }, "yunye-reads").start();
+    }
+
+    /** 轮询对方「正在输入」，有就改输入框提示。 */
+    private void startTypingPoll() {
+        if (typingPolling) return;
+        typingPolling = true;
+        typingHandler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (isFinishing() || isDestroyed()) { typingPolling = false; return; }
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        boolean typing = false;
+                        try {
+                            org.json.JSONArray arr = Api.typingPeers(ChatActivity.this, convId);
+                            typing = arr != null && arr.length() > 0;
+                        } catch (Exception ignored) { }
+                        final boolean t = typing;
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                if (input == null) return;
+                                String txt = input.getText().toString();
+                                if (t && txt.length() == 0) input.setHint("对方正在输入…");
+                                else if (!t && input.getHint() != null
+                                        && input.getHint().toString().startsWith("对方正在输入")) input.setHint("输入消息");
+                            }
+                        });
+                    }
+                }, "yunye-typingpoll").start();
+                typingHandler.postDelayed(this, 4000);
+            }
+        }, 2000);
+    }
+
+    /** 点「已读」看具体谁读了。 */
+    private void showReadList(final long mid) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final StringBuilder sb = new StringBuilder();
+                int n = 0;
+                try {
+                    org.json.JSONArray arr = Api.reads(ChatActivity.this, convId);
+                    java.util.Map<Long, String> names = new java.util.HashMap<Long, String>();
+                    if (group) {
+                        org.json.JSONObject info = Api.groupInfo(ChatActivity.this, convId);
+                        org.json.JSONArray mem = info.optJSONArray("members");
+                        if (mem != null) for (int i = 0; i < mem.length(); i++) {
+                            org.json.JSONObject o = mem.getJSONObject(i);
+                            names.put(o.optLong("id"), o.optString("name"));
+                        }
+                    }
+                    if (arr != null) for (int i = 0; i < arr.length(); i++) {
+                        org.json.JSONObject o = arr.getJSONObject(i);
+                        long uid = o.optLong("uid");
+                        if (o.optLong("lastId") >= mid) {
+                            String nm = names.get(uid);
+                            sb.append("· ").append(nm == null || nm.length() == 0 ? ("用户 " + uid) : nm).append("\n");
+                            n++;
+                        }
+                    }
+                } catch (Exception ignored) { }
+                final String text = n == 0 ? "还没有人读到这条消息" : ("已读 " + n + " 人\n\n" + sb.toString());
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        Ui.dialog(ChatActivity.this).setTitle("已读状态").setMessage(text)
+                                .setPositiveButton("关闭", null).show();
+                    }
+                });
+            }
+        }, "yunye-readlist").start();
     }
 
     /** 有多少人已读到这条消息。 */
@@ -722,7 +851,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         items.add("引用回复");
         items.add("删除");
         final String[] arr = items.toArray(new String[0]);
-        new AlertDialog.Builder(this).setItems(arr, new DialogInterface.OnClickListener() {
+        Ui.dialog(this).setItems(arr, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int which) {
                 String act = arr[which];
                 if (act.equals("复制")) {
