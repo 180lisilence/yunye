@@ -205,6 +205,7 @@ public class HomeActivity extends Activity implements Store.Listener {
         renderConvs();
         refreshBadges();
         select(0);
+        applyDeepLinkTab();
 
         // 后台常驻服务 + 通知权限（Android 13+）
         NotifyService.start(this);
@@ -350,6 +351,15 @@ public class HomeActivity extends Activity implements Store.Listener {
         t.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
         t.setVisibility(View.GONE);
         return t;
+    }
+
+    /** 支持从外部（启动页/深链）直接定位到指定页签。 */
+    private void applyDeepLinkTab() {
+        String tab = getIntent().getStringExtra("tab");
+        if (tab == null) return;
+        if ("contacts".equals(tab)) select(1);
+        else if ("dynamic".equals(tab)) select(2);
+        else select(0);
     }
 
     private void select(int idx) {

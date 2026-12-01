@@ -22,6 +22,7 @@ public class SplashActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
+        CrashLog.install(getApplicationContext());
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);
@@ -61,7 +62,10 @@ public class SplashActivity extends Activity {
                                 com.qqstyle.im.data.Store.get(SplashActivity.this).boot();
                                 runOnUiThread(new Runnable() {
                                     @Override public void run() {
-                                        startActivity(new Intent(SplashActivity.this, HomeActivity.class));
+                                        Intent hi = new Intent(SplashActivity.this, HomeActivity.class);
+                                        String tab = getIntent().getStringExtra("tab");
+                                        if (tab != null) hi.putExtra("tab", tab);
+                                        startActivity(hi);
                                         finish();
                                     }
                                 });
@@ -83,6 +87,8 @@ public class SplashActivity extends Activity {
                     return;
                 }
                 Intent go = new Intent(SplashActivity.this, logged ? HomeActivity.class : LoginActivity.class);
+                String tab = getIntent().getStringExtra("tab");
+                if (logged && tab != null) go.putExtra("tab", tab);
                 startActivity(go);
                 finish();
             }
