@@ -263,7 +263,10 @@ public final class Ui {
         public static final int BUBBLE = 0, CONTACT = 1, DYNAMIC = 2, SEARCH = 3, PLUS = 4,
                 MORE = 5, BACK = 6, EMOJI = 7, VOICE = 8, ADD_FRIEND = 9, GROUP = 10, DEVICE = 11,
                 SETTINGS = 12, BELL = 13, LOCK = 14, INFO = 15, QR = 16, MOMENT = 17, STAR = 18,
-                FOLDER = 19, CAMERA = 20, PLACE = 21, REFRESH = 22, INFO_CIRCLE = 23;
+                FOLDER = 19, CAMERA = 20, PLACE = 21, REFRESH = 22, INFO_CIRCLE = 23,
+                WALLET = 24, CROWN = 25, TSHIRT = 26,
+                ALBUM = 27, BOOKMARK = 28, DOC = 29, MONEY = 30, PALETTE = 31,
+                IDCARD = 32, SCAN = 33, CHAT2 = 34, PHONE = 35;
 
         private final int type;
         private int tint = 0xFF333333;
@@ -456,6 +459,220 @@ public final class Ui {
                     path.close();
                     p.setStyle(Paint.Style.FILL_AND_STROKE);
                     canvas.drawPath(path, p);
+                    break;
+                }
+                case ALBUM: {
+                    // 相册：一张相片，山 + 太阳
+                    RectF af = new RectF(cx - 8.4f * u, cy - 6.6f * u, cx + 8.4f * u, cy + 6.6f * u);
+                    canvas.drawRoundRect(af, 2.2f * u, 2.2f * u, p);
+                    canvas.drawCircle(cx - 4.4f * u, cy - 3.2f * u, 1.3f * u, p);
+                    path.moveTo(cx - 8.4f * u, cy + 4.2f * u);
+                    path.lineTo(cx - 2.6f * u, cy - 1.4f * u);
+                    path.lineTo(cx + 1.6f * u, cy + 2.6f * u);
+                    path.lineTo(cx + 4.6f * u, cy - 0.2f * u);
+                    path.lineTo(cx + 8.4f * u, cy + 3.6f * u);
+                    canvas.drawPath(path, p);
+                    break;
+                }
+                case BOOKMARK: {
+                    // 收藏：书签
+                    path.moveTo(cx - 5.2f * u, cy - 7.6f * u);
+                    path.lineTo(cx + 5.2f * u, cy - 7.6f * u);
+                    path.lineTo(cx + 5.2f * u, cy + 7.8f * u);
+                    path.lineTo(cx, cy + 3.8f * u);
+                    path.lineTo(cx - 5.2f * u, cy + 7.8f * u);
+                    path.close();
+                    canvas.drawPath(path, p);
+                    break;
+                }
+                case DOC: {
+                    // 文件：折角纸张 + 文字行
+                    path.moveTo(cx - 6 * u, cy - 8 * u);
+                    path.lineTo(cx + 2 * u, cy - 8 * u);
+                    path.lineTo(cx + 6.4f * u, cy - 3.6f * u);
+                    path.lineTo(cx + 6.4f * u, cy + 8 * u);
+                    path.lineTo(cx - 6 * u, cy + 8 * u);
+                    path.close();
+                    canvas.drawPath(path, p);
+                    path.reset();
+                    path.moveTo(cx + 2 * u, cy - 8 * u);
+                    path.lineTo(cx + 2 * u, cy - 3.6f * u);
+                    path.lineTo(cx + 6.4f * u, cy - 3.6f * u);
+                    canvas.drawPath(path, p);
+                    path.reset();
+                    path.moveTo(cx - 3 * u, cy - 0.6f * u);
+                    path.lineTo(cx + 3.4f * u, cy - 0.6f * u);
+                    path.moveTo(cx - 3 * u, cy + 2.6f * u);
+                    path.lineTo(cx + 3.4f * u, cy + 2.6f * u);
+                    path.moveTo(cx - 3 * u, cy + 5.8f * u);
+                    path.lineTo(cx + 0.8f * u, cy + 5.8f * u);
+                    canvas.drawPath(path, p);
+                    break;
+                }
+                case MONEY: {
+                    // 钱包：钱袋 + 束口 + 人民币符号
+                    path.moveTo(cx - 7.4f * u, cy + 1.2f * u);
+                    path.quadTo(cx - 7.4f * u, cy + 7.8f * u, cx, cy + 8 * u);
+                    path.quadTo(cx + 7.4f * u, cy + 7.8f * u, cx + 7.4f * u, cy + 1.2f * u);
+                    path.lineTo(cx + 3 * u, cy - 1.6f * u);
+                    path.lineTo(cx - 3 * u, cy - 1.6f * u);
+                    path.close();
+                    canvas.drawPath(path, p);
+                    path.reset();
+                    path.moveTo(cx - 3.4f * u, cy - 1.6f * u);
+                    path.lineTo(cx - 2 * u, cy - 4.6f * u);
+                    path.lineTo(cx + 2 * u, cy - 4.6f * u);
+                    path.lineTo(cx + 3.4f * u, cy - 1.6f * u);
+                    canvas.drawPath(path, p);
+                    path.reset();
+                    path.moveTo(cx - 2.6f * u, cy - 6.6f * u);
+                    path.lineTo(cx - 2.6f * u, cy - 8.2f * u);
+                    path.moveTo(cx + 2.6f * u, cy - 6.6f * u);
+                    path.lineTo(cx + 2.6f * u, cy - 8.2f * u);
+                    // ¥
+                    path.moveTo(cx - 3 * u, cy + 1.4f * u);
+                    path.lineTo(cx, cy + 4.4f * u);
+                    path.lineTo(cx + 3 * u, cy + 1.4f * u);
+                    path.moveTo(cx, cy + 4.4f * u);
+                    path.lineTo(cx, cy + 7 * u);
+                    path.moveTo(cx - 2.2f * u, cy + 4.6f * u);
+                    path.lineTo(cx + 2.2f * u, cy + 4.6f * u);
+                    path.moveTo(cx - 2.2f * u, cy + 6.2f * u);
+                    path.lineTo(cx + 2.2f * u, cy + 6.2f * u);
+                    canvas.drawPath(path, p);
+                    break;
+                }
+                case PALETTE: {
+                    // 个性装扮：调色盘 + 色点
+                    RectF o = new RectF(cx - 8.6f * u, cy - 6.8f * u, cx + 8.6f * u, cy + 6.8f * u);
+                    canvas.drawArc(o, 40, 300, false, p);
+                    p.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(cx - 4.6f * u, cy - 2.4f * u, 1.4f * u, p);
+                    canvas.drawCircle(cx - 1.2f * u, cy - 4.2f * u, 1.2f * u, p);
+                    canvas.drawCircle(cx + 3 * u, cy - 3.4f * u, 1.2f * u, p);
+                    canvas.drawCircle(cx - 3.4f * u, cy + 2.4f * u, 1.2f * u, p);
+                    p.setStyle(Paint.Style.STROKE);
+                    break;
+                }
+                case IDCARD: {
+                    // 个人信息：证件卡 + 头像 + 资料行
+                    RectF ic = new RectF(cx - 9 * u, cy - 6 * u, cx + 9 * u, cy + 6 * u);
+                    canvas.drawRoundRect(ic, 2.2f * u, 2.2f * u, p);
+                    canvas.drawCircle(cx - 4.6f * u, cy - 1.6f * u, 2.4f * u, p);
+                    path.moveTo(cx - 8.2f * u, cy + 4.6f * u);
+                    path.quadTo(cx - 4.6f * u, cy + 1.4f * u, cx - 1 * u, cy + 4.6f * u);
+                    canvas.drawPath(path, p);
+                    path.reset();
+                    path.moveTo(cx + 1.8f * u, cy - 3 * u);
+                    path.lineTo(cx + 7.4f * u, cy - 3 * u);
+                    path.moveTo(cx + 1.8f * u, cy + 0.2f * u);
+                    path.lineTo(cx + 7.4f * u, cy + 0.2f * u);
+                    path.moveTo(cx + 1.8f * u, cy + 3.4f * u);
+                    path.lineTo(cx + 5 * u, cy + 3.4f * u);
+                    canvas.drawPath(path, p);
+                    break;
+                }
+                case SCAN: {
+                    // 扫一扫：取景四角 + 中间条码
+                    float L = 4 * u, g = 8.2f * u;
+                    path.moveTo(cx - g, cy - g + L); path.lineTo(cx - g, cy - g); path.lineTo(cx - g + L, cy - g);
+                    path.moveTo(cx + g - L, cy - g); path.lineTo(cx + g, cy - g); path.lineTo(cx + g, cy - g + L);
+                    path.moveTo(cx + g, cy + g - L); path.lineTo(cx + g, cy + g); path.lineTo(cx + g - L, cy + g);
+                    path.moveTo(cx - g + L, cy + g); path.lineTo(cx - g, cy + g); path.lineTo(cx - g, cy + g - L);
+                    canvas.drawPath(path, p);
+                    path.reset();
+                    path.moveTo(cx - 4.6f * u, cy);
+                    path.lineTo(cx + 4.6f * u, cy);
+                    path.moveTo(cx - 2.4f * u, cy - 2.4f * u);
+                    path.lineTo(cx - 2.4f * u, cy + 1.2f * u);
+                    path.moveTo(cx + 0.2f * u, cy - 2.4f * u);
+                    path.lineTo(cx + 0.2f * u, cy + 2.4f * u);
+                    path.moveTo(cx + 2.8f * u, cy + 1.2f * u);
+                    path.lineTo(cx + 2.8f * u, cy - 1.2f * u);
+                    canvas.drawPath(path, p);
+                    break;
+                }
+                case CHAT2: {
+                    // 我的群聊：两个重叠气泡，前一个带三个点
+                    RectF back = new RectF(cx - 8.4f * u, cy - 7.6f * u, cx + 3.6f * u, cy + 1.4f * u);
+                    canvas.drawRoundRect(back, 3 * u, 3 * u, p);
+                    RectF front = new RectF(cx - 1.4f * u, cy - 2.2f * u, cx + 8.4f * u, cy + 7f * u);
+                    canvas.drawRoundRect(front, 3 * u, 3 * u, p);
+                    path.moveTo(cx + 1.6f * u, cy + 7f * u);
+                    path.lineTo(cx + 0.6f * u, cy + 9.4f * u);
+                    path.lineTo(cx + 4.2f * u, cy + 7f * u);
+                    p.setStyle(Paint.Style.FILL);
+                    canvas.drawPath(path, p);
+                    canvas.drawCircle(cx + 0.6f * u, cy + 2.4f * u, 1.2f * u, p);
+                    canvas.drawCircle(cx + 3.5f * u, cy + 2.4f * u, 1.2f * u, p);
+                    canvas.drawCircle(cx + 6.4f * u, cy + 2.4f * u, 1.2f * u, p);
+                    p.setStyle(Paint.Style.STROKE);
+                    break;
+                }
+                case PHONE: {
+                    // 登录设备：手机 + 底部指示点
+                    RectF pc = new RectF(cx - 5.4f * u, cy - 8.4f * u, cx + 5.4f * u, cy + 8.4f * u);
+                    canvas.drawRoundRect(pc, 2.4f * u, 2.4f * u, p);
+                    path.moveTo(cx - 5.4f * u, cy - 5.4f * u);
+                    path.lineTo(cx + 5.4f * u, cy - 5.4f * u);
+                    path.moveTo(cx - 5.4f * u, cy + 5.4f * u);
+                    path.lineTo(cx + 5.4f * u, cy + 5.4f * u);
+                    canvas.drawPath(path, p);
+                    p.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(cx, cy + 6.8f * u, 1.1f * u, p);
+                    p.setStyle(Paint.Style.STROKE);
+                    break;
+                }
+                case WALLET: {
+                    // 对折钱包：外框 + 右侧搭扣 + 顶部露出的卡片
+                    RectF r = new RectF(cx - 8 * u, cy - 5.5f * u, cx + 7 * u, cy + 6 * u);
+                    canvas.drawRoundRect(r, 2.4f * u, 2.4f * u, p);
+                    path.moveTo(cx - 8 * u, cy - 1.5f * u);
+                    path.lineTo(cx + 7 * u, cy - 1.5f * u);
+                    canvas.drawPath(path, p);
+                    RectF clip = new RectF(cx + 2.6f * u, cy + 0.4f * u, cx + 7 * u, cy + 3.6f * u);
+                    canvas.drawRoundRect(clip, 1.6f * u, 1.6f * u, p);
+                    canvas.drawCircle(cx + 5f * u, cy + 2f * u, 0.9f * u, p);
+                    path.moveTo(cx - 6f * u, cy - 5.5f * u);
+                    path.lineTo(cx - 2f * u, cy - 8.4f * u);
+                    path.lineTo(cx + 3.4f * u, cy - 8.4f * u);
+                    canvas.drawPath(path, p);
+                    break;
+                }
+                case CROWN: {
+                    path.moveTo(cx - 8 * u, cy + 5 * u);
+                    path.lineTo(cx - 8 * u, cy - 3.4f * u);
+                    path.lineTo(cx - 4 * u, cy + 0.2f * u);
+                    path.lineTo(cx, cy - 6.6f * u);
+                    path.lineTo(cx + 4 * u, cy + 0.2f * u);
+                    path.lineTo(cx + 8 * u, cy - 3.4f * u);
+                    path.lineTo(cx + 8 * u, cy + 5 * u);
+                    path.close();
+                    canvas.drawPath(path, p);
+                    path.reset();
+                    path.moveTo(cx - 8 * u, cy + 7.4f * u);
+                    path.lineTo(cx + 8 * u, cy + 7.4f * u);
+                    canvas.drawPath(path, p);
+                    canvas.drawCircle(cx, cy - 7.4f * u, 1.1f * u, p);
+                    canvas.drawCircle(cx - 8 * u, cy - 4.4f * u, 1.1f * u, p);
+                    canvas.drawCircle(cx + 8 * u, cy - 4.4f * u, 1.1f * u, p);
+                    break;
+                }
+                case TSHIRT: {
+                    // T 恤：肩线 → 袖 → 身 → 领口
+                    path.moveTo(cx - 3.4f * u, cy - 7.4f * u);
+                    path.lineTo(cx - 8.6f * u, cy - 3.4f * u);
+                    path.lineTo(cx - 6.2f * u, cy + 0.4f * u);
+                    path.lineTo(cx - 4.2f * u, cy - 1.4f * u);
+                    path.lineTo(cx - 4.2f * u, cy + 7.6f * u);
+                    path.lineTo(cx + 4.2f * u, cy + 7.6f * u);
+                    path.lineTo(cx + 4.2f * u, cy - 1.4f * u);
+                    path.lineTo(cx + 6.2f * u, cy + 0.4f * u);
+                    path.lineTo(cx + 8.6f * u, cy - 3.4f * u);
+                    path.lineTo(cx + 3.4f * u, cy - 7.4f * u);
+                    canvas.drawPath(path, p);
+                    RectF neck = new RectF(cx - 3.4f * u, cy - 8.2f * u, cx + 3.4f * u, cy - 4.6f * u);
+                    canvas.drawArc(neck, 20, 140, false, p);
                     break;
                 }
                 case CAMERA: {

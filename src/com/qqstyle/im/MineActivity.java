@@ -89,21 +89,21 @@ public class MineActivity extends Activity {
         root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         body.addView(Widgets.section(this, "常用"));
-        body.addView(row(Ui.Ico.MOMENT, 0xFFFFB020, "相册", AlbumActivity.class, null));
+        body.addView(row(Ui.Ico.ALBUM, 0xFFFFC300, "相册", AlbumActivity.class, null));
         body.addView(Ui.divider(this));
-        body.addView(row(Ui.Ico.STAR, 0xFFFFC94D, "收藏", FavoritesActivity.class, null));
+        body.addView(row(Ui.Ico.BOOKMARK, 0xFF33C1FF, "收藏", FavoritesActivity.class, null));
         body.addView(Ui.divider(this));
-        body.addView(row(Ui.Ico.FOLDER, 0xFF12B7F5, "钱包", WalletActivity.class, null));
+        body.addView(row(Ui.Ico.MONEY, 0xFF18C7C7, "钱包", WalletActivity.class, null));
         body.addView(Ui.divider(this));
-        body.addView(row(Ui.Ico.DYNAMIC, 0xFF9B6BFF, "个性装扮", ThemeActivity.class, null));
+        body.addView(row(Ui.Ico.PALETTE, 0xFFFF4D9D, "个性装扮", ThemeActivity.class, null));
         body.addView(Ui.divider(this));
-        body.addView(row(Ui.Ico.CONTACT, 0xFF36C5A0, "个人信息", ProfileActivity.class, null));
+        body.addView(row(Ui.Ico.IDCARD, 0xFF36C5A0, "个人信息", ProfileActivity.class, null));
         body.addView(Ui.divider(this));
-        body.addView(row(Ui.Ico.QR, 0xFF2F7DD1, "扫一扫", ScanActivity.class, null));
+        body.addView(row(Ui.Ico.SCAN, 0xFF2F7DD1, "扫一扫", ScanActivity.class, null));
         body.addView(Ui.divider(this));
-        body.addView(row(Ui.Ico.GROUP, 0xFF6C7BFF, "我的群聊", GroupsActivity.class, null));
+        body.addView(row(Ui.Ico.CHAT2, 0xFF6C7BFF, "我的群聊", GroupsActivity.class, null));
         body.addView(Ui.divider(this));
-        body.addView(row(Ui.Ico.DEVICE, 0xFF8894A5, "登录设备", DevicesActivity.class, null));
+        body.addView(row(Ui.Ico.PHONE, 0xFF8894A5, "登录设备", DevicesActivity.class, null));
         body.addView(Ui.space(this, 10));
 
         // ---------- 底部三格：设置 / 深色 / 官网 ----------
