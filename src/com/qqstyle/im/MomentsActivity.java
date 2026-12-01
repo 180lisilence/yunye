@@ -28,14 +28,16 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
-/** 动态（朋友圈）：发图文、点赞、评论。 */
+/** 动态（朋友圈）：发图文（最多 9 图九宫格）、点赞、评论。 */
 public class MomentsActivity extends Activity {
 
     private LinearLayout feed;
-    private Uri pendingImg;
+    private List<Uri> pendingImgs = new ArrayList<Uri>();
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override protected void onCreate(Bundle b) {
@@ -142,8 +144,17 @@ public class MomentsActivity extends Activity {
             c.addView(t);
         }
         String img = m.optString("img", "");
-        if (img.length() > 0) {
-            final String url = Api.absUrl(img);
+        JSONArray imgs = m.optJSONArray("imgs");
+        List<String> urls = new ArrayList<String>();
+        if (imgs != null) {
+            for (int i = 0; i < imgs.length(); i++) {
+                String s = imgs.optString(i, "");
+                if (s != null && s.length() > 0) urls.add(s);
+            }
+        }
+        if (urls.isEmpty() && img.length() > 0) urls.add(img);
+        if (urls.size() == 1) {
+            final String url = Api.absUrl(urls.get(0));
             android.widget.ImageView iv = new android.widget.ImageView(this);
             iv.setAdjustViewBounds(true);
             iv.setMinimumHeight(Ui.dp(this, 120));
@@ -174,6 +185,8 @@ public class MomentsActivity extends Activity {
                 }
             }, "yunye-mimg").start();
             c.addView(iv);
+        } else if (urls.size() > 1) {
+            c.addView(buildImageGrid(urls));
         }
 
         LinearLayout bar = new LinearLayout(this);
@@ -220,6 +233,49 @@ public class MomentsActivity extends Activity {
         }
         c.addView(bar);
         return c;
+    }
+
+    /** 九宫格：3 列，按可选数量自动换行。 */
+    private View buildImageGrid(List<String> urls) {
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 2));
+        final int cell = Ui.dp(this, 96);
+        final int gap = Ui.dp(this, 4);
+        int n = Math.min(urls.size(), 9);
+        for (int start = 0; start < n; start += 3) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int i = start; i < Math.min(start + 3, n); i++) {
+                final String url = Api.absUrl(urls.get(i));
+                android.widget.ImageView iv = new android.widget.ImageView(this);
+                iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                iv.setBackground(Ui.round(Ui.blend(Ui.CARD_BG, Ui.TEXT_HINT, 0.10f), Ui.dp(this, 4)));
+                LinearLayout.LayoutParams lp = Ui.lp(cell, cell);
+                lp.rightMargin = gap;
+                lp.bottomMargin = gap;
+                iv.setLayoutParams(lp);
+                iv.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        Intent i = new Intent(MomentsActivity.this, ImageViewerActivity.class);
+                        i.putExtra("url", url);
+                        startActivity(i);
+                    }
+                });
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        final android.graphics.Bitmap bmp = MediaUtil.loadImage(url, 240);
+                        if (bmp == null) return;
+                        ui.post(new Runnable() {
+                            @Override public void run() { iv.setImageBitmap(bmp); }
+                        });
+                    }
+                }, "yunye-grid").start();
+                row.addView(iv);
+            }
+            grid.addView(row);
+        }
+        return grid;
     }
 
     private void showComments(final long mid) {
@@ -281,40 +337,65 @@ public class MomentsActivity extends Activity {
         e.setHint("此刻的想法…");
         e.setMinLines(3);
         box.addView(e);
-        final TextView pic = Ui.text(this, pendingImg == null ? "＋ 添加图片" : "已选图片（点击更换）", 13, Ui.BLUE);
+        final String label = pendingImgs.isEmpty()
+                ? "＋ 添加图片（最多 9 张）"
+                : "已选 " + pendingImgs.size() + " 张，点击继续添加";
+        final TextView pic = Ui.text(this, label, 13, Ui.BLUE);
         pic.setPadding(0, Ui.dp(this, 8), 0, 0);
         pic.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                if (pendingImgs.size() >= 9) {
+                    Toast.makeText(MomentsActivity.this, "最多 9 张", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.setType("image/*");
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 startActivityForResult(i, 3001);
             }
         });
         box.addView(pic);
+        if (!pendingImgs.isEmpty()) {
+            TextView clear = Ui.text(this, "清空已选", 12, Ui.TEXT_HINT);
+            clear.setPadding(0, Ui.dp(this, 6), 0, 0);
+            clear.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    pendingImgs.clear();
+                    compose();
+                }
+            });
+            box.addView(clear);
+        }
         Ui.dialog(this).setTitle("发布动态").setView(box)
                 .setPositiveButton("发布", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         final String body = e.getText().toString().trim();
-                        final Uri u = pendingImg;
-                        if (body.length() == 0 && u == null) return;
-                        publish(body, u);
-                        pendingImg = null;
+                        final List<Uri> pics = new ArrayList<Uri>(pendingImgs);
+                        if (body.length() == 0 && pics.isEmpty()) return;
+                        publish(body, pics);
+                        pendingImgs = new ArrayList<Uri>();
                     }
                 }).setNegativeButton("取消", null).show();
     }
 
-    private void publish(final String body, final Uri img) {
+    private void publish(final String body, final List<Uri> pics) {
         new Thread(new Runnable() {
             @Override public void run() {
                 String tip;
                 try {
-                    String imgUrl = null;
-                    if (img != null) {
-                        byte[] bytes = MediaUtil.readBytes(MomentsActivity.this, img);
-                        JSONObject o = Api.upload(MomentsActivity.this, bytes, "moment.jpg", "image");
-                        imgUrl = o.optString("url");
+                    JSONArray imgs = new JSONArray();
+                    String first = null;
+                    for (Uri u : pics) {
+                        byte[] bytes = MediaUtil.readBytes(MomentsActivity.this, u);
+                        JSONObject o = Api.upload(MomentsActivity.this, bytes,
+                                "moment_" + System.currentTimeMillis() + ".jpg", "image");
+                        String url = o.optString("url");
+                        if (url != null && url.length() > 0) {
+                            if (first == null) first = url;
+                            imgs.put(url);
+                        }
                     }
-                    Api.postMoment(MomentsActivity.this, body, imgUrl);
+                    Api.postMoment(MomentsActivity.this, body, first, imgs);
                     tip = "已发布";
                 } catch (Exception e) {
                     tip = "发布失败：" + Api.friendly(e);
@@ -329,10 +410,19 @@ public class MomentsActivity extends Activity {
             }
         }, "yunye-post").start();
     }
+
     @Override protected void onActivityResult(int req, int r, Intent data) {
         super.onActivityResult(req, r, data);
-        if (req == 3001 && r == RESULT_OK && data != null && data.getData() != null) {
-            pendingImg = data.getData();
+        if (req == 3001 && r == RESULT_OK && data != null) {
+            if (data.getClipData() != null) {
+                android.content.ClipData cd = data.getClipData();
+                for (int i = 0; i < cd.getItemCount() && pendingImgs.size() < 9; i++) {
+                    Uri u = cd.getItemAt(i).getUri();
+                    if (u != null) pendingImgs.add(u);
+                }
+            } else if (data.getData() != null && pendingImgs.size() < 9) {
+                pendingImgs.add(data.getData());
+            }
             compose();
         }
     }

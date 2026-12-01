@@ -610,12 +610,16 @@ db.exec(`CREATE TABLE IF NOT EXISTS moments(id INTEGER PRIMARY KEY AUTOINCREMENT
   CREATE TABLE IF NOT EXISTS moment_comments(id INTEGER PRIMARY KEY AUTOINCREMENT, mid INTEGER,
   uid INTEGER, body TEXT, created_at INTEGER);`);
 
+try { db.exec('ALTER TABLE moments ADD COLUMN imgs TEXT'); } catch (e) { /* 已有该列 */ }
+
 app.post('/api/moments', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const body = String(req.body.body || '').trim();
   const img = req.body.img ? String(req.body.img) : null;
-  if (!body && !img) return res.status(400).json({ error: 'empty' });
-  const id = db.prepare('INSERT INTO moments(uid,body,img,created_at) VALUES(?,?,?,?)').run(u.uid, body, img, now()).lastInsertRowid;
+  const imgs = Array.isArray(req.body.imgs) ? req.body.imgs.slice(0, 9).map(String) : null;
+  if (!body && !img && !(imgs && imgs.length)) return res.status(400).json({ error: 'empty' });
+  const id = db.prepare('INSERT INTO moments(uid,body,img,imgs,created_at) VALUES(?,?,?,?,?)')
+    .run(u.uid, body, (imgs && imgs.length ? imgs[0] : img), imgs ? JSON.stringify(imgs) : null, now()).lastInsertRowid;
   res.json({ id: Number(id) });
 }));
 
@@ -624,7 +628,11 @@ function momentShape(m, uid) {
   const likes = db.prepare('SELECT COUNT(*) n FROM moment_likes WHERE mid=?').get(m.id).n;
   const mine = db.prepare('SELECT 1 x FROM moment_likes WHERE mid=? AND uid=?').get(m.id, uid);
   const cm = db.prepare('SELECT COUNT(*) n FROM moment_comments WHERE mid=?').get(m.id).n;
+  let imgs = null;
+  if (m.imgs) { try { imgs = JSON.parse(m.imgs); } catch (e) { imgs = null; } }
+  if ((!imgs || !imgs.length) && m.img) imgs = [m.img];
   return { id: m.id, uid: m.uid, name: u.nickname, color: u.color, body: m.body, img: m.img,
+           imgs: imgs,
            at: m.created_at, likes: likes, liked: !!mine, comments: cm, mine: m.uid === uid };
 }
 
