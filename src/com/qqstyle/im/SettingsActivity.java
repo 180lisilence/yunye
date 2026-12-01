@@ -184,6 +184,19 @@ public class SettingsActivity extends Activity {
             @Override public void onClick(View v) { LegalActivity.open(SettingsActivity.this, LegalActivity.DOC_PRIVACY); }
         });
 
+        // 注销账号：与「退出登录」区分，属不可逆删号
+        LinearLayout delCard = card();
+        TextView del = Ui.text(this, "注销账号", 15.5f, Ui.UNREAD);
+        del.setGravity(Gravity.CENTER);
+        del.setBackground(Widgets.ripple(SettingsActivity.this, Ui.CARD_BG));
+        del.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { confirmDelete(); }
+        });
+        delCard.addView(del, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 54)));
+        entry(delCard, del, "注销账号");
+        list.addView(delCard);
+        list.addView(Ui.space(this, 10));
+
         // 退出：独立卡片、红字、无箭头
         LinearLayout quitCard = card();
         TextView quit = Ui.text(this, "退出当前账号", 15.5f, Ui.UNREAD);
@@ -455,6 +468,62 @@ public class SettingsActivity extends Activity {
                 })
                 .setPositiveButton("打开官网", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) { openOfficial(); }
+                }).show();
+    }
+
+    /** 注销账号：二次确认 + 输入密码，服务端事务删号，然后清本地登录态并回到登录页。 */
+    private void confirmDelete() {
+        final EditText pw = new EditText(this);
+        pw.setHint("输入当前密码");
+        pw.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pw.setTextSize(15);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 4));
+        box.addView(pw);
+        TextView warn = Ui.text(this, "注销后账号、聊天记录、好友关系与积分将一并删除，无法恢复。", 12.5f, Ui.UNREAD);
+        warn.setPadding(0, Ui.dp(this, 10), 0, 0);
+        box.addView(warn);
+        Ui.dialog(this)
+                .setTitle("注销账号")
+                .setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("确认注销", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dlg, int which) {
+                        final String pass = pw.getText().toString().trim();
+                        if (pass.length() == 0) {
+                            Toast.makeText(SettingsActivity.this, "请输入密码", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                try {
+                                    Api.deleteAccount(SettingsActivity.this, pass);
+                                    runOnUiThread(new Runnable() {
+                                        @Override public void run() {
+                                            Store s = Store.get(SettingsActivity.this);
+                                            s.stopPoll();
+                                            s.wipeAll();
+                                            NotifyService.stop(SettingsActivity.this);
+                                            Api.clearSession(SettingsActivity.this);
+                                            Toast.makeText(SettingsActivity.this, "账号已注销", Toast.LENGTH_LONG).show();
+                                            Intent i = new Intent(SettingsActivity.this, LoginActivity.class);
+                                            i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                                            startActivity(i);
+                                            finishAffinity();
+                                        }
+                                    });
+                                } catch (Exception e) {
+                                    final String msg = Api.friendly(e);
+                                    runOnUiThread(new Runnable() {
+                                        @Override public void run() {
+                                            Toast.makeText(SettingsActivity.this, msg, Toast.LENGTH_LONG).show();
+                                        }
+                                    });
+                                }
+                            }
+                        }, "yunye-delete").start();
+                    }
                 }).show();
     }
 

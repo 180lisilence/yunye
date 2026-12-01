@@ -42,6 +42,10 @@ const now = () => Date.now();
 /* 第二批：字段迁移（幂等） */
 const FILES_DIR = '/www/wwwroot/yunye/files';
 fs.mkdirSync(FILES_DIR, { recursive: true });
+/* 上传文件归属记录：/api/file 按「本人上传」或「所在会话成员」放行 */
+db.exec(`CREATE TABLE IF NOT EXISTS files(
+  fn TEXT PRIMARY KEY, uid INTEGER NOT NULL, conv INTEGER, at INTEGER NOT NULL);`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_files_conv ON files(conv);');
 const addCol = (table, col, type) => {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
   if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
@@ -58,12 +62,29 @@ db.exec(`CREATE TABLE IF NOT EXISTS friendships(
 const hash = (p) => crypto.createHash('sha256').update('yunye:' + p).digest('hex');
 const token = () => crypto.randomBytes(24).toString('hex');
 
+/* ---------------- 限流（内存滑动窗口，单进程足够） ---------------- */
+const rlBuckets = new Map();
+const hitLimit = (key, max, winMs) => {
+  const t = Date.now();
+  let b = rlBuckets.get(key);
+  if (!b || b.reset <= t) { b = { n: 0, reset: t + winMs }; rlBuckets.set(key, b); }
+  b.n += 1;
+  if (rlBuckets.size > 20000) rlBuckets.clear();
+  return b.n > max;
+};
+const clientIp = (req) => String(req.headers['x-forwarded-for'] || (req.socket && req.socket.remoteAddress) || '')
+  .split(',')[0].trim();
+const tooMany = (res, retrySec) => res.status(429).json({ error: 'rate-limit', hint: '操作过于频繁，请稍后再试', retry: retrySec });
+
+/* 会话有效期：180 天未活跃即失效；每小时清一次过期会话与陈旧「正在输入」 */
+const SESS_TTL = 180 * 24 * 3600 * 1000;
+
 const q = {
   user: db.prepare('SELECT * FROM users WHERE account = ?'),
   uid: db.prepare('SELECT * FROM users WHERE id = ?'),
   insUser: db.prepare('INSERT INTO users(account,pass,nickname,color,created_at) VALUES(?,?,?,?,?)'),
   insSess: db.prepare('INSERT INTO sessions(token,uid,created_at) VALUES(?,?,?)'),
-  sess: db.prepare('SELECT s.token,s.uid,u.account,u.nickname,u.color FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token = ?'),
+  sess: db.prepare('SELECT s.token,s.uid,s.created_at,s.seen_at,u.account,u.nickname,u.color FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token = ?'),
   delSess: db.prepare('DELETE FROM sessions WHERE token = ?'),
   convs: db.prepare(`SELECT c.* FROM convs c JOIN conv_members m ON m.conv=c.id WHERE m.uid=? ORDER BY c.created_at DESC`),
   conv: db.prepare('SELECT * FROM convs WHERE id = ?'),
@@ -140,6 +161,10 @@ const auth = (req) => {
   // 活跃续期：节流到 60 秒一次，只为「登录设备」页能显示最后活跃时间
   const ts = now();
   const seen = s.seen_at || s.created_at || 0;
+  if (ts - seen > SESS_TTL) {           // 超期会话直接失效，不再续期
+    try { db.prepare('DELETE FROM sessions WHERE token=?').run(t); } catch (e) {}
+    return null;
+  }
   if (ts - seen > 60000) {
     try { db.prepare('UPDATE sessions SET seen_at=? WHERE token=?').run(ts, t); } catch (e) {}
   }
@@ -160,6 +185,7 @@ const need = (req, res) => {
 app.get('/api/health', (req, res) => res.json({ ok: true, time: now(), users: db.prepare('SELECT COUNT(*) n FROM users').get().n }));
 
 app.post('/api/register', wrap((req, res) => {
+  if (hitLimit('reg:' + clientIp(req), 5, 10 * 60 * 1000)) return tooMany(res, 600);
   const account = String(req.body.account || '').trim();
   const password = String(req.body.password || '');
   const nickname = String(req.body.nickname || '').trim() || account;
@@ -176,6 +202,8 @@ app.post('/api/register', wrap((req, res) => {
 app.post('/api/login', wrap((req, res) => {
   const account = String(req.body.account || '').trim();
   const password = String(req.body.password || '');
+  if (hitLimit('login-ip:' + clientIp(req), 60, 10 * 60 * 1000)) return tooMany(res, 600);
+  if (hitLimit('login-acc:' + account, 15, 10 * 60 * 1000)) return tooMany(res, 600);
   const u = q.user.get(account);
   if (!u || u.pass !== hash(password)) return res.status(401).json({ error: 'bad-credential', hint: '账号或密码不对' });
   const t = token(); q.insSess.run(t, u.id, now());
@@ -329,6 +357,7 @@ const UPLOAD_EXT = new Set(['jpg','jpeg','png','gif','webp','bmp','heic',
   'txt','pdf','doc','docx','xls','xlsx','ppt','pptx','zip','rar','7z']);
 app.post('/api/upload', express.raw({ type: '*/*', limit: '30mb' }), wrap((req, res) => {
   const u = need(req, res); if (!u) return;
+  if (hitLimit('up:' + u.uid, 60, 10 * 60 * 1000)) return tooMany(res, 600);
   const kind = String(req.query.kind || 'file');
   const name = String(req.query.name || 'file');
   const buf = req.body;
@@ -339,7 +368,34 @@ app.post('/api/upload', express.raw({ type: '*/*', limit: '30mb' }), wrap((req, 
   if (!UPLOAD_EXT.has(ext)) return res.status(415).json({ error: 'bad-type', hint: '不支持该文件类型：' + ext });
   const fn = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`;
   fs.writeFileSync(path.join(FILES_DIR, fn), buf);
+  const conv = Number(req.query.conv) || null;
+  try { db.prepare('INSERT OR REPLACE INTO files(fn,uid,conv,at) VALUES(?,?,?,?)').run(fn, u.uid, conv, now()); } catch (e) {}
   res.json({ url: `/yunye/files/${fn}`, name, size: buf.length, kind });
+}));
+
+/* 文件下载：必须登录，且只放行「本人上传」或「该会话成员」；老文件按消息引用回查归属。 */
+app.get('/api/file/:fn', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const fn = String(req.params.fn || '').replace(/[^A-Za-z0-9._-]/g, '');
+  if (!fn || fn.includes('..')) return res.status(400).json({ error: 'bad-name' });
+  const rec = db.prepare('SELECT * FROM files WHERE fn=?').get(fn);
+  let allowed = false;
+  if (rec) {
+    if (rec.uid === u.uid) allowed = true;
+    else if (rec.conv && q.member.get(rec.conv, u.uid)) allowed = true;
+    else {
+      const refs = db.prepare('SELECT conv FROM messages WHERE media_url LIKE ?').all('%' + fn + '%');
+      allowed = refs.some(r => q.member.get(r.conv, u.uid));
+    }
+  } else {
+    const refs = db.prepare('SELECT conv FROM messages WHERE media_url LIKE ?').all('%' + fn + '%');
+    allowed = refs.some(r => q.member.get(r.conv, u.uid));
+  }
+  if (!allowed) return res.status(403).json({ error: 'forbidden', hint: '无权访问该文件' });
+  const p = path.join(FILES_DIR, fn);
+  if (!fs.existsSync(p)) return res.status(404).json({ error: 'not-found' });
+  res.setHeader('Cache-Control', 'private, max-age=604800');
+  res.sendFile(p);
 }));
 
 /* ---------------- 好友 ---------------- */
@@ -771,7 +827,7 @@ app.post('/api/me/password', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const oldP = String(req.body.old || ''), newP = String(req.body.pass || '');
   const row = q.uid.get(u.uid);
-  if (row.pass !== oldP) return res.status(400).json({ error: 'bad-old', hint: '原密码不正确' });
+  if (row.pass !== hash(oldP)) return res.status(400).json({ error: 'bad-old', hint: '原密码不正确' });
   if (newP.length < 6) return res.status(400).json({ error: 'short', hint: '新密码至少 6 位' });
   db.prepare('UPDATE users SET pass=? WHERE id=?').run(newP, u.uid);
   db.prepare('DELETE FROM sessions WHERE uid=? AND token<>?').run(u.uid, u.token);
@@ -797,6 +853,40 @@ app.post('/api/sessions/kick', wrap((req, res) => {
   if (tok === u.token) return res.status(400).json({ error: 'self', hint: '不能踢掉当前设备' });
   db.prepare('DELETE FROM sessions WHERE uid=? AND token=?').run(u.uid, tok);
   res.json({ ok: true });
+}));
+
+/* ---------------- 账号注销：需二次确认密码，事务内清空该账号数据 ---------------- */
+app.delete('/api/me', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const pass = String(req.body.pass || '');
+  const row = q.uid.get(u.uid);
+  if (!row) return res.status(404).json({ error: 'no-user' });
+  if (row.pass !== hash(pass)) return res.status(400).json({ error: 'bad-pass', hint: '密码不正确，无法注销' });
+  const uid = u.uid;
+  const tx = db.transaction(() => {
+    db.prepare('DELETE FROM sessions WHERE uid=?').run(uid);
+    db.prepare('DELETE FROM conv_members WHERE uid=?').run(uid);
+    db.prepare('DELETE FROM reads WHERE uid=?').run(uid);
+    db.prepare('DELETE FROM typing WHERE uid=?').run(uid);
+    db.prepare('DELETE FROM friendships WHERE a=? OR b=?').run(uid, uid);
+    db.prepare('DELETE FROM favs WHERE uid=?').run(uid);
+    db.prepare('DELETE FROM moment_likes WHERE uid=?').run(uid);
+    db.prepare('DELETE FROM moment_comments WHERE uid=?').run(uid);
+    db.prepare('DELETE FROM moments WHERE uid=?').run(uid);
+    db.prepare('DELETE FROM messages WHERE sender=?').run(uid);
+    db.prepare('DELETE FROM crashes WHERE uid=?').run(uid);
+    db.prepare('DELETE FROM wallet WHERE uid=?').run(uid);
+    db.prepare('DELETE FROM transfers WHERE from_uid=? OR to_uid=?').run(uid, uid);
+    db.prepare('DELETE FROM redpackets WHERE from_uid=?').run(uid);
+    db.prepare('DELETE FROM redpacket_grabs WHERE uid=?').run(uid);
+    db.prepare('DELETE FROM users WHERE id=?').run(uid);
+    // 只剩自己的单聊直接删除，避免留下空会话
+    const solo = db.prepare(`SELECT c.id FROM convs c LEFT JOIN conv_members m ON m.conv=c.id
+        GROUP BY c.id HAVING COUNT(m.uid)=0`).all();
+    for (const c of solo) db.prepare('DELETE FROM convs WHERE id=?').run(c.id);
+  });
+  tx();
+  res.json({ ok: true, deleted: true });
 }));
 
 /* ---------------- 崩溃上报（写入需登录 token，读取需管理员 Key） ---------------- */
@@ -864,6 +954,16 @@ function wake() {
 }
 
 const server = app.listen(PORT, '127.0.0.1', () => console.log('[yunye-api] listening 127.0.0.1:' + PORT));
+
+/* ---------------- 定时清理：过期会话、陈旧「正在输入」 ---------------- */
+const cleanTimer = setInterval(() => {
+  try {
+    const r1 = db.prepare('DELETE FROM sessions WHERE COALESCE(seen_at, created_at) < ?').run(now() - SESS_TTL);
+    const r2 = db.prepare('DELETE FROM typing WHERE at < ?').run(now() - 120000);
+    if (r1.changes || r2.changes) console.log('[clean] sessions=' + r1.changes + ' typing=' + r2.changes);
+  } catch (e) { console.error('[clean]', e.message); }
+}, 3600 * 1000);
+if (cleanTimer.unref) cleanTimer.unref();
 
 /* ---------------- 站内零钱：红包 ---------------- */
 const rnd = (n) => Math.floor(Math.random() * n);
