@@ -172,13 +172,14 @@ fetch('../version.json', {cache:'no-store'})
     document.getElementById('verline').textContent = '版本信息读取失败，可直接下载最新安装包';
   });
 
-/* 更新记录：优先读页面同级的 releases.json（发版时自动生成），失败再回退 GitHub 接口 */
+/* 更新记录：只展示有真实更新说明的版本，归档版本折叠成一行 */
 (function () {
   var list = document.getElementById('cl-list');
-  var API = 'https://api.github.com/repos/180lisilence/yunye/releases?per_page=15';
-  function row(tag, text) {
+  var API = 'https://api.github.com/repos/180lisilence/yunye/releases?per_page=30';
+  var TPL = '包名：com.qqstyle.im';
+  function row(tag, text, cls) {
     var d = document.createElement('div');
-    d.className = 'row';
+    d.className = 'row' + (cls ? ' ' + cls : '');
     var a = document.createElement('span');
     a.textContent = tag;
     var b = document.createElement('span');
@@ -187,21 +188,34 @@ fetch('../version.json', {cache:'no-store'})
     d.appendChild(b);
     return d;
   }
-  function render(arr) {
-    var frag = [];
-    arr.forEach(function (rel) {
-      var tag = (rel.tag || rel.tag_name || '').replace(/^v/, '');
-      if (!tag) return;
-      var body = (rel.text || rel.body || '').replace(/\r/g, '').trim();
-      if (!body) return;
-      var text = body.split('\n').filter(function (s) { return s.trim(); })[0]
-        .replace(/^[-*]\s*/, '').replace(/\s+/g, ' ');
-      if (text.length > 160) text = text.slice(0, 156) + '…';
-      frag.push(row(tag, text));
-    });
-    if (!frag.length) throw new Error('no rows');
+  function render(payload) {
+    var items, archiveCount, archiveLatest;
+    if (Array.isArray(payload)) {
+      items = [];
+      archiveCount = 0;
+      payload.forEach(function (rel) {
+        var tag = (rel.tag || rel.tag_name || '').replace(/^v/, '');
+        var body = (rel.text || rel.body || '').trim();
+        if (!tag) return;
+        if (!body || body.indexOf(TPL) >= 0) { archiveCount++; return; }
+        items.push({tag: tag, text: body.replace(/\s+/g, ' ')});
+      });
+    } else {
+      items = payload.items || [];
+      archiveCount = payload.archiveCount || 0;
+      archiveLatest = payload.archiveLatest || '';
+    }
+    if (!items.length) throw new Error('no rows');
     list.innerHTML = '';
-    frag.forEach(function (d) { list.appendChild(d); });
+    items.forEach(function (it) {
+      var text = it.text.replace(/\s+/g, ' ');
+      if (text.length > 220) text = text.slice(0, 216) + '…';
+      list.appendChild(row(it.tag, text));
+    });
+    if (archiveCount > 0) {
+      list.appendChild(row('更早', '以下 ' + (archiveLatest ? archiveLatest + ' 及之前的 ' : '') +
+        archiveCount + ' 个版本为归档安装包，没有单独的更新说明'));
+    }
   }
   fetch('../releases.json', {cache: 'no-store'})
     .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
