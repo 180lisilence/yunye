@@ -41,7 +41,7 @@ public class MomentsActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
-        getWindow().setStatusBarColor(Ui.BLUE);
+        Ui.statusBar(this, Ui.HEADER);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -149,7 +149,7 @@ public class MomentsActivity extends Activity {
             iv.setMinimumHeight(Ui.dp(this, 120));
             iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
             iv.setLayoutParams(Ui.lp(Ui.dp(this, 200), Ui.dp(this, 120)));
-            iv.setBackground(Ui.round(Ui.PAGE_BG, Ui.dp(this, 6)));
+            iv.setBackground(Ui.round(Ui.blend(Ui.CARD_BG, Ui.TEXT_HINT, 0.10f), Ui.dp(this, 6)));
             iv.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     Intent i = new Intent(MomentsActivity.this, ImageViewerActivity.class);

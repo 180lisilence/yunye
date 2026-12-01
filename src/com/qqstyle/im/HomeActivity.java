@@ -43,7 +43,7 @@ public class HomeActivity extends Activity implements Store.Listener {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
-        getWindow().setStatusBarColor(Ui.BLUE);
+        Ui.statusBar(this, Ui.HEADER);
         store = Store.get(this);
         store.addListener(this);
 
@@ -61,7 +61,7 @@ public class HomeActivity extends Activity implements Store.Listener {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(Ui.BLUE);
+        bar.setBackgroundColor(Ui.HEADER);
         bar.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 14), 0);
         bar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
 
@@ -239,7 +239,7 @@ public class HomeActivity extends Activity implements Store.Listener {
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.VERTICAL);
-        head.setBackgroundColor(Ui.BLUE);
+        head.setBackgroundColor(Ui.HEADER);
         head.setPadding(Ui.dp(this, 20), Ui.dp(this, 34), Ui.dp(this, 20), Ui.dp(this, 20));
         head.addView(new Ui.Avatar(this, Api.nickname(this), Api.color(this), Ui.dp(this, 64)));
         TextView n = Ui.boldText(this, Api.nickname(this), 19, Color.WHITE);

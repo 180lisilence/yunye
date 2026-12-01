@@ -42,12 +42,15 @@ public final class Ui {
     public static int CONV_ROW_H = 68;
     public static int SETTING_ROW_H = 56;
     public static int BUBBLE_RADIUS = 8;
+    /** 标题栏/状态栏底色：浅色下等于主色，深色下改用暗色。 */
+    public static int HEADER = BLUE;
     public static boolean AVATAR_ALL_SQUARE = false;
 
     /** 把一套主题灌进全局静态值，所有界面控件都读这里。 */
     public static void apply(Theme t) {
         if (t == null) return;
         BLUE = t.primary;
+        HEADER = t.primary;
         BLUE_DARK = t.primaryDark;
         PAGE_BG = t.pageBg;
         CARD_BG = t.cardBg;
@@ -88,6 +91,9 @@ public final class Ui {
         OTHER_BUBBLE_TEXT = 0xFFE8E8EA;
         TAB_BG = 0xFF1C1C1E;
         TAB_NORMAL = 0xFF8E8E93;
+        HEADER = 0xFF1A1A1C;
+        TEXT_SUB = 0xFFA6A6AC;
+        TEXT_HINT = 0xFF8C8C92;
     }
     /** 颜色混合：a 为主，b 占比 0~1。 */
     public static int blend(int a, int b, float ratio) {
@@ -98,6 +104,16 @@ public final class Ui {
                 | ((int) (ag * r + bg2 * ratio) << 8) | ((int) (ab * r + bb * ratio));
     }
 
+    /** 设置状态栏底色并自动切换图标明暗，深色下用浅色图标。 */
+    public static void statusBar(android.app.Activity a, int color) {
+        a.getWindow().setStatusBarColor(color);
+        android.view.View dv = a.getWindow().getDecorView();
+        int f = dv.getSystemUiVisibility();
+        int light = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        long lum = ((color >> 16 & 0xFF) * 299L + (color >> 8 & 0xFF) * 587L + (color & 0xFF) * 114L) / 1000;
+        if (lum > 180) f |= light; else f &= ~light;
+        dv.setSystemUiVisibility(f);
+    }
     public static int dp(Context c, float v) {
         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics());
     }
@@ -235,7 +251,7 @@ public final class Ui {
             p.setColor(blend(color, 0xFF000000, 0.32f));
             p.setTextAlign(Paint.Align.CENTER);
             p.setFakeBoldText(true);
-            p.setTextSize(Math.min(w, h) * 0.34f);
+            p.setTextSize(Math.min(w, h) * 0.30f);
             float cy = h / 2f - (p.descent() + p.ascent()) / 2f;
             canvas.drawText(s, w / 2f, cy, p);
         }
@@ -488,7 +504,7 @@ public final class Ui {
         LinearLayout bar = new LinearLayout(c);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(BLUE);
+        bar.setBackgroundColor(HEADER);
         bar.setPadding(dp(c, 8), 0, dp(c, 8), 0);
         bar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, TITLE_H)));
         if (back) {

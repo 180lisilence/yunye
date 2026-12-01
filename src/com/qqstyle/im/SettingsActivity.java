@@ -79,7 +79,7 @@ public class SettingsActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
-        getWindow().setStatusBarColor(Ui.BLUE);
+        Ui.statusBar(this, Ui.HEADER);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);

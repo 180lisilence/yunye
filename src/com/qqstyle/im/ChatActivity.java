@@ -83,7 +83,7 @@ public class ChatActivity extends Activity implements Store.Listener {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
-        getWindow().setStatusBarColor(Ui.BLUE);
+        Ui.statusBar(this, Ui.HEADER);
 
         store = Store.get(this);
         convId = getIntent().getLongExtra("convId", 0);

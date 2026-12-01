@@ -41,7 +41,7 @@ public class ProfileActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
-        getWindow().setStatusBarColor(Ui.BLUE);
+        Ui.statusBar(this, Ui.HEADER);
         convId = getIntent().getLongExtra("convId", 0);
         name = getIntent().getStringExtra("name");
         if (name == null || name.length() == 0) name = "云烨用户";

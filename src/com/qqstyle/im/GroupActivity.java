@@ -41,7 +41,7 @@ public class GroupActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
-        getWindow().setStatusBarColor(Ui.BLUE);
+        Ui.statusBar(this, Ui.HEADER);
         conv = getIntent().getLongExtra("convId", 0);
 
         LinearLayout root = new LinearLayout(this);
@@ -101,7 +101,7 @@ public class GroupActivity extends Activity {
         head.setBackgroundColor(Ui.CARD_BG);
         head.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
         int count = mem == null ? 0 : mem.length();
-        head.addView(new Ui.Avatar(this, name, 0xFF12B7F5, Ui.dp(this, 56), true));
+        head.addView(new Ui.Avatar(this, name, Ui.BLUE, Ui.dp(this, 56), true));
         LinearLayout nameRow = new LinearLayout(this);
         nameRow.setOrientation(LinearLayout.HORIZONTAL);
         nameRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -141,22 +141,25 @@ public class GroupActivity extends Activity {
             @Override public void onClick(View v) { editAnnounce(); }
         });
         body.addView(annBox);
-        body.addView(Ui.space(this, 8));
-        body.addView(actionRow("群文件", new View.OnClickListener() {
+        body.addView(Ui.space(this, 10));
+        LinearLayout menuCard = new LinearLayout(this);
+        menuCard.setOrientation(LinearLayout.VERTICAL);
+        menuCard.setBackgroundColor(Ui.CARD_BG);
+        menuCard.addView(actionRow("群文件", new View.OnClickListener() {
             @Override public void onClick(View v) { mediaList("file"); }
         }));
-        body.addView(Ui.divider(this));
-        body.addView(actionRow("群相册", new View.OnClickListener() {
+        menuCard.addView(Ui.divider(this));
+        menuCard.addView(actionRow("群相册", new View.OnClickListener() {
             @Override public void onClick(View v) { mediaList("image"); }
         }));
-        body.addView(Ui.divider(this));
-
         if (owner) {
-            body.addView(actionRow("＋ 邀请好友入群", new View.OnClickListener() {
+            menuCard.addView(Ui.divider(this));
+            menuCard.addView(actionRow("＋ 邀请好友入群", new View.OnClickListener() {
                 @Override public void onClick(View v) { invite(); }
             }));
-            body.addView(Ui.divider(this));
         }
+        body.addView(menuCard);
+        body.addView(Ui.space(this, 10));
 
         /* 成员列表 */
         TextView mh = Ui.text(this, "群成员（" + count + "）" + (count > 0 ? "  ·  长按成员可禁言/移出/转让" : ""), 13, Ui.TEXT_SUB);
@@ -197,7 +200,7 @@ public class GroupActivity extends Activity {
                         if (!nm.contains(memberFilter) && !acc2.contains(memberFilter)) continue;
                     }
                     LinearLayout r = Widgets.row(this);
-                    r.addView(new Ui.Avatar(this, nm, uid == Api.uid(this) ? 0xFF3B7BFF : 0xFF12B7F5, Ui.dp(this, 40)));
+                    r.addView(new Ui.Avatar(this, nm, Ui.BLUE, Ui.dp(this, 40)));
                     LinearLayout mid = new LinearLayout(this);
                     mid.setOrientation(LinearLayout.VERTICAL);
                     mid.addView(Ui.text(this, nm + (uid == Api.uid(this) ? "（我）" : ""), 15.5f, Ui.TEXT_MAIN));
@@ -231,7 +234,11 @@ public class GroupActivity extends Activity {
         quit.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { confirmLeave(); }
         });
-        body.addView(quit, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
+        quit.setBackgroundColor(Ui.CARD_BG);
+        LinearLayout.LayoutParams qp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48));
+        qp.topMargin = Ui.dp(this, 12);
+        qp.bottomMargin = Ui.dp(this, 24);
+        body.addView(quit, qp);
     }
 
     private void editName() {

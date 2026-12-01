@@ -86,6 +86,10 @@ public class SplashActivity extends Activity {
                     }, "yunye-autologin").start();
                     return;
                 }
+                if ("1".equals(getIntent().getStringExtra("dark"))) {
+                    com.qqstyle.im.data.Prefs.setDark(SplashActivity.this, true);
+                    ThemeManager.init(SplashActivity.this);
+                }
                 Intent go = new Intent(SplashActivity.this, logged ? HomeActivity.class : LoginActivity.class);
                 String tab = getIntent().getStringExtra("tab");
                 if (logged && tab != null) go.putExtra("tab", tab);

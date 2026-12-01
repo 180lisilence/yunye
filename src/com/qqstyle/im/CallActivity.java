@@ -40,7 +40,7 @@ public class CallActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
-        getWindow().setStatusBarColor(Ui.BLUE);
+        Ui.statusBar(this, Ui.HEADER);
 
         conv = getIntent().getLongExtra(EXT_CONV, 0);
         peer = getIntent().getStringExtra(EXT_NAME);
