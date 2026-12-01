@@ -50,6 +50,7 @@ public final class Updater {
         public String baseUrl = "";
         public int rollout = 100;      // 灰度比例（0-100），按 uid 取模命中
         public String sha256 = "";     // 期望校验值，空表示不校验
+        public int minCode = 0;        // 最低可用 versionCode，低于此值强制更新（不可跳过）
     }
 
     // ---------------- 本地状态 ----------------
@@ -122,6 +123,7 @@ public final class Updater {
                 i.note = o.optString("note", "");
                 i.rollout = o.optInt("rollout", 100);
                 i.sha256 = o.optString("sha256", "");
+                i.minCode = o.optInt("minCode", 0);
                 String apk = o.optString("apk", "");
                 i.baseUrl = ch.substring(0, ch.lastIndexOf('/') + 1);
                 i.apkUrl = apk.startsWith("http") ? apk : (apk.length() == 0 ? "" : i.baseUrl + apk);
@@ -165,8 +167,10 @@ public final class Updater {
                 else if (local != null && local.code > cur) pick = local;
 
                 final Info chosen = pick;
+                final boolean force = remote != null && remote.minCode > cur;
                 new Handler(Looper.getMainLooper()).post(new Runnable() {
                     @Override public void run() {
+                        if (force && chosen != null) { showForceDialog(act, chosen); return; }
                         if (chosen == null) {
                             if (manual) {
                                 String extra = (remote == null) ? "（未连上更新服务器）" : "";
@@ -179,6 +183,22 @@ public final class Updater {
                 });
             }
         }).start();
+    }
+
+    /** 低于最低版本时的强制更新框：不能跳过、不能取消。 */
+    private static void showForceDialog(final Activity act, final Info info) {
+        Ui.dialog(act)
+                .setTitle("需要更新后继续使用")
+                .setMessage("当前版本 " + currentVersion(act) + " 已低于最低可用版本 " + info.name + "。\n\n"
+                        + "旧版本无法正常查看聊天中的图片与文件，请先更新。\n"
+                        + "更新后聊天记录与主题设置保留。")
+                .setPositiveButton("立即更新", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        if (info.apk != null) install(act, info.apk);
+                        else download(act, info);
+                    }
+                })
+                .show();
     }
 
     private static void showDialog(final Activity act, final Info info) {
