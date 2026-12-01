@@ -84,7 +84,7 @@ public final class Ui {
         TEXT_MAIN = 0xFFE8E8EA;
         TEXT_SUB = 0xFF9B9BA0;
         TEXT_HINT = 0xFF6E6E73;
-        DIVIDER = 0xFF2C2C2E;
+        DIVIDER = 0xFF3A3A3D;
         BUBBLE = 0xFF2C2C2E;
         CHAT_BG = 0xFF0E0E0F;
         OTHER_BUBBLE = 0xFF2C2C2E;
@@ -216,7 +216,8 @@ public final class Ui {
     public static View divider(Context c) {
         View v = new View(c);
         v.setBackgroundColor(DIVIDER);
-        v.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 0.5f) + 1));
+        // 0.5dp 在 2.75 密度下只剩 1px，深色背景上几乎看不见：统一提到 1dp
+        v.setLayoutParams(lp(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(c, 1f))));
         return v;
     }
 
