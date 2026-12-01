@@ -1,16 +1,19 @@
 package com.qqstyle.im;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -27,11 +30,22 @@ import com.qqstyle.im.ui.Widgets;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** 我的 / 设置页。 */
+/** 设置页：搜索框 + 账号与安全 / 功能 / 隐私 / 关于 / 退出当前账号 分组卡片。 */
 public class SettingsActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private TextView nameView, noView;
+
+    /** 搜索过滤用：每个设置行记一条，含所属卡片与分组标题。 */
+    private static class Entry {
+        View row; String key; LinearLayout card;
+    }
+    private static class Group {
+        LinearLayout card; TextView label;
+    }
+    private final java.util.ArrayList<Entry> entries = new java.util.ArrayList<>();
+    private final java.util.ArrayList<Group> groups = new java.util.ArrayList<>();
+    private LinearLayout list;
+    private TextView emptyHint;
 
     /** 把最近一次崩溃日志展示出来，可一键复制反馈。 */
     private void exportCrash() {
@@ -89,143 +103,375 @@ public class SettingsActivity extends Activity {
 
         ScrollView sv = new ScrollView(this);
         sv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        LinearLayout list = new LinearLayout(this);
+        list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 28));
         sv.addView(list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setBackgroundColor(Ui.CARD_BG);
-        card.setPadding(Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18));
-        card.addView(new Ui.Avatar(this, Api.nickname(this), 0xFF3B7BFF, Ui.dp(this, 58)));
-        LinearLayout mid = new LinearLayout(this);
-        mid.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams mp = Ui.lpw(1);
-        mp.leftMargin = Ui.dp(this, 14);
-        nameView = Ui.boldText(this, Api.nickname(this), 18, Ui.TEXT_MAIN);
-        mid.addView(nameView);
-        noView = Ui.text(this, "云烨号：" + Api.account(this), 12.5f, Ui.TEXT_SUB);
-        LinearLayout.LayoutParams np = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        np.topMargin = Ui.dp(this, 5);
-        mid.addView(noView, np);
-        card.addView(mid, mp);
-        card.addView(Ui.text(this, "›", 20, Ui.TEXT_HINT));
-        card.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivity(new Intent(SettingsActivity.this, ProfileActivity.class));
-            }
-        });
-        list.addView(card);
-        list.addView(Ui.space(this, 8));
+        list.addView(searchBox());
+        list.addView(Ui.space(this, 12));
 
-        list.addView(Widgets.section(this, "账号"));
-        list.addView(Widgets.settingRow(this, Ui.Ico.LOCK, 0xFF12B7F5, "修改密码 / 昵称", null, new View.OnClickListener() {
+        // 账号与安全：单独一张卡，右侧显示头像
+        LinearLayout card = card();
+        LinearLayout row = Widgets.row(this);
+        row.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 14), 0);
+        row.addView(new Ui.Ico(this, Ui.Ico.CONTACT, Ui.dp(this, 22)).tint(Ui.TEXT_SUB));
+        TextView t = Ui.text(this, "账号与安全", 15.5f, Ui.TEXT_MAIN);
+        LinearLayout.LayoutParams tp = Ui.lpw(1);
+        tp.leftMargin = Ui.dp(this, 12);
+        row.addView(t, tp);
+        row.addView(new Ui.Avatar(this, Api.nickname(this), 0xFF3B7BFF, Ui.dp(this, 30)));
+        TextView arrow = Ui.text(this, "›", 16, Ui.TEXT_HINT);
+        arrow.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        row.addView(arrow);
+        row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(new Intent(SettingsActivity.this, ProfileActivity.class)); }
-        }));
-        list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.QR, 0xFF36C5A0, "登录设备管理", "查看在线设备", new View.OnClickListener() {
-            @Override public void onClick(View v) { showSessions(); }
-        }));
-        list.addView(Ui.space(this, 8));
+        });
+        card.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 62)));
+        entry(card, row, "账号与安全");
+        list.addView(card);
+        list.addView(Ui.space(this, 14));
 
-        list.addView(Widgets.section(this, "通用"));
-        list.addView(Widgets.settingRow(this, Ui.Ico.BELL, 0xFFFF9F43,
-                "消息提示音", Prefs.sound(this) ? "已开启" : "已关闭", new View.OnClickListener() {
+        // 功能
+        LinearLayout fn = group("功能");
+        addSetting(fn, Ui.Ico.BELL, 0xFFFF9F43, "消息通知",
+                Prefs.sound(this) ? "提示音开" : "提示音关", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { notifyDialog(); }
+        });
+        addSetting(fn, Ui.Ico.SETTINGS, 0xFF6C7BFF, "模式选择", modeLabel(), false, new View.OnClickListener() {
+            @Override public void onClick(View v) { modeDialog(); }
+        });
+        addSetting(fn, Ui.Ico.TSHIRT, 0xFFE4733A, "个性装扮与特权外显", ThemeManager.active(this).name, false, new View.OnClickListener() {
+            @Override public void onClick(View v) { dressDialog(); }
+        });
+        addSetting(fn, Ui.Ico.SETTINGS, 0xFF12B7F5, "通用", generalLabel(), true, new View.OnClickListener() {
+            @Override public void onClick(View v) { generalDialog(); }
+        });
+
+        // 隐私
+        LinearLayout pv = group("隐私");
+        addSetting(pv, Ui.Ico.LOCK, 0xFF36C5A0, "隐私设置", "本机加密", false, new View.OnClickListener() {
             @Override public void onClick(View v) {
-                Prefs.setSound(SettingsActivity.this, !Prefs.sound(SettingsActivity.this));
-                Toast.makeText(SettingsActivity.this, Prefs.sound(SettingsActivity.this) ? "提示音已开启" : "提示音已关闭", Toast.LENGTH_SHORT).show();
-                recreate();
-            }
-        }));
-        list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.STAR, 0xFFE4733A, "主题与外观", ThemeManager.active(this).name, new View.OnClickListener() {
-            @Override public void onClick(View v) { startActivity(new Intent(SettingsActivity.this, ThemeActivity.class)); }
-        }));
-        list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.SETTINGS, 0xFF6C7BFF,
-                "深色模式", Prefs.darkModeLabel(this), new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                int next = (Prefs.darkMode(SettingsActivity.this) + 1) % 3;
-                Prefs.setDarkMode(SettingsActivity.this, next);
-                Toast.makeText(SettingsActivity.this, "深色模式：" + Prefs.darkModeLabel(SettingsActivity.this),
-                        Toast.LENGTH_SHORT).show();
-                recreate();
-            }
-        }));
-        list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.CONTACT, 0xFF36C5A0, "字体大小", fontLabel(), new View.OnClickListener() {
-            @Override public void onClick(View v) { pickFont(); }
-        }));
-        list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.FOLDER, 0xFF8E7CFF, "清空所有聊天记录", null, new View.OnClickListener() {
-            @Override public void onClick(View v) { confirmClearAll(); }
-        }));
-        list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.DOC, 0xFF36C5A0, "清理缓存", cacheLabel(),
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { confirmClearCache(); }
-                }));
-        list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.INFO, 0xFF9B7BFF, "导出崩溃日志", null,
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) { exportCrash(); }
-                }));
-        list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.REFRESH, 0xFF2F7DD1, "检查更新", "当前 " + Updater.currentVersion(this), new View.OnClickListener() {
-            @Override public void onClick(View v) { Updater.check(SettingsActivity.this, true); }
-        }));
-        list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.INFO_CIRCLE, 0xFF2F7DD1, "关于 云烨", "v" + Updater.currentVersion(this), new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Ui.dialog(SettingsActivity.this).setTitle("云烨 v" + Updater.currentVersion(SettingsActivity.this))
-                        .setMessage("一个自建即时通讯客户端。\n服务端 Node + SQLite，支持多设备登录、图片/文件/语音消息、群聊、动态与主题包。\n\n官网：" + OFFICIAL_URL)
+                Ui.dialog(SettingsActivity.this).setTitle("隐私设置")
+                        .setMessage("登录凭据用 AndroidKeyStore 加密后存本机，服务端只保存会话令牌。\n"
+                                + "消息内容仅经自有服务器转发，服务器不接入任何第三方统计或推送 SDK。\n"
+                                + "录屏、截屏、剪贴板内容均不会被上传。")
                         .setNegativeButton("关闭", null)
-                        .setPositiveButton("打开官网", new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int w) { openOfficial(); }
+                        .setPositiveButton("设备管理", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) { showSessions(); }
                         }).show();
             }
-        }));
-        list.addView(Ui.divider(this));
-        list.addView(Widgets.settingRow(this, Ui.Ico.INFO, 0xFF12B7F5, "官方网站", "lizyi.asia/yunye/official", new View.OnClickListener() {
-            @Override public void onClick(View v) { openOfficial(); }
-        }));
-        list.addView(Ui.space(this, 24));
-
-        TextView quit = Ui.text(this, "退出登录", 15.5f, Ui.UNREAD);
-        quit.setGravity(Gravity.CENTER);
-        quit.setBackgroundColor(Ui.CARD_BG);
-        quit.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 16));
-        quit.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Ui.dialog(SettingsActivity.this)
-                        .setTitle("退出登录")
-                        .setMessage("退出后需要重新输入账号密码，本机聊天记录会保留。")
-                        .setNegativeButton("取消", null)
-                        .setPositiveButton("退出", new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface dlg, int which) {
-                                Store.get(SettingsActivity.this).stopPoll();
-                                NotifyService.stop(SettingsActivity.this);
-                                Api.clearSession(SettingsActivity.this);
-                                Intent i = new Intent(SettingsActivity.this, LoginActivity.class);
-                                i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                                startActivity(i);
-                                finishAffinity();
-                            }
-                        })
-                        .show();
-            }
         });
-        list.addView(quit);
+        addSetting(pv, Ui.Ico.DOC, 0xFF8E7CFF, "个人信息收集清单", null, false, new View.OnClickListener() {
+            @Override public void onClick(View v) { collectList(); }
+        });
+        addSetting(pv, Ui.Ico.GROUP, 0xFF2F7DD1, "第三方个人信息共享清单", "无第三方", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { thirdPartyList(); }
+        });
+        addSetting(pv, Ui.Ico.IDCARD, 0xFF7A9BFF, "个人信息保护设置", null, true, new View.OnClickListener() {
+            @Override public void onClick(View v) { protectDialog(); }
+        });
+
+        // 关于
+        LinearLayout ab = group("关于");
+        addSetting(ab, Ui.Ico.INFO_CIRCLE, 0xFF2F7DD1, "关于云烨与帮助", "v" + Updater.currentVersion(this), true, new View.OnClickListener() {
+            @Override public void onClick(View v) { aboutDialog(); }
+        });
+
+        // 退出：独立卡片、红字、无箭头
+        LinearLayout quitCard = card();
+        TextView quit = Ui.text(this, "退出当前账号", 15.5f, Ui.UNREAD);
+        quit.setGravity(Gravity.CENTER);
+        quit.setBackground(Widgets.ripple(SettingsActivity.this, Ui.CARD_BG));
+        quit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { confirmQuit(); }
+        });
+        quitCard.addView(quit, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 54)));
+        entry(quitCard, quit, "退出当前账号");
+        list.addView(quitCard);
+
+        emptyHint = Ui.text(this, "没有匹配的设置项", 13, Ui.TEXT_HINT);
+        emptyHint.setGravity(Gravity.CENTER);
+        emptyHint.setPadding(0, Ui.dp(this, 28), 0, 0);
+        emptyHint.setVisibility(View.GONE);
+        list.addView(emptyHint);
 
         root.addView(sv);
         setContentView(root);
     }
 
+    // ---------- 布局拼装 ----------
+
+    private LinearLayout searchBox() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        box.setBackground(Ui.round(Ui.CARD_BG, Ui.dp(this, 22)));
+        box.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
+        box.addView(new Ui.Ico(this, Ui.Ico.SEARCH, Ui.dp(this, 17)).tint(Ui.TEXT_HINT));
+        EditText et = new EditText(this);
+        et.setHint("搜索");
+        et.setTextSize(14.5f);
+        et.setSingleLine(true);
+        et.setInputType(InputType.TYPE_CLASS_TEXT);
+        et.setBackground(null);
+        et.setTextColor(Ui.TEXT_MAIN);
+        et.setHintTextColor(Ui.TEXT_HINT);
+        et.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        LinearLayout.LayoutParams ep = Ui.lpw(1);
+        box.addView(et, ep);
+        et.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { applyFilter(s.toString()); }
+            @Override public void afterTextChanged(Editable s) { }
+        });
+        box.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 44)));
+        return box;
+    }
+
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(Ui.round(Ui.CARD_BG, Ui.dp(this, 12)));
+        if (android.os.Build.VERSION.SDK_INT >= 21) c.setClipToOutline(true);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        c.setLayoutParams(p);
+        return c;
+    }
+
+    /** 灰色分组标题 + 圆角卡片。 */
+    private LinearLayout group(String label) {
+        TextView t = Widgets.section(this, label);
+        t.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6));
+        list.addView(t);
+        LinearLayout c = card();
+        list.addView(c);
+        list.addView(Ui.space(this, 14));
+        Group g = new Group();
+        g.card = c;
+        g.label = t;
+        groups.add(g);
+        return c;
+    }
+
+    /** 设置行：图标 + 标题 + 右侧值 + 箭头，行间 1dp 分割线。 */
+    private void addSetting(LinearLayout card, int ico, int color, String title, String value,
+                           boolean last, View.OnClickListener click) {
+        LinearLayout r = Widgets.row(this);
+        r.addView(Widgets.iconBox(this, ico, color, 28));
+        TextView t = Ui.text(this, title, 15, Ui.TEXT_MAIN);
+        LinearLayout.LayoutParams tp = Ui.lpw(1);
+        tp.leftMargin = Ui.dp(this, 12);
+        r.addView(t, tp);
+        if (value != null) r.addView(Ui.text(this, value, 13, Ui.TEXT_SUB));
+        TextView arrow = Ui.text(this, "›", 16, Ui.TEXT_HINT);
+        arrow.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 2), 0);
+        r.addView(arrow);
+        r.setOnClickListener(click);
+        card.addView(r, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 54)));
+        if (!last) {
+            View d = Ui.divider(this);
+            LinearLayout.LayoutParams dp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 1)));
+            dp.leftMargin = Ui.dp(this, 54);
+            card.addView(d, dp);
+        }
+        entry(card, r, title);
+    }
+
+    private void entry(LinearLayout card, View row, String key) {
+        Entry e = new Entry();
+        e.row = row;
+        e.key = key == null ? "" : key;
+        e.card = card;
+        entries.add(e);
+    }
+
+    private void applyFilter(String raw) {
+        String q = raw == null ? "" : raw.trim().toLowerCase(java.util.Locale.CHINA);
+        boolean anyAll = false;
+        for (Entry e : entries) {
+            boolean show = q.isEmpty() || e.key.toLowerCase(java.util.Locale.CHINA).contains(q);
+            e.row.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (show) anyAll = true;
+        }
+        for (Group g : groups) {
+            boolean any = false;
+            for (Entry e : entries) {
+                if (e.card == g.card && e.row.getVisibility() == View.VISIBLE) { any = true; break; }
+            }
+            g.card.setVisibility(any ? View.VISIBLE : View.GONE);
+            if (g.label != null) g.label.setVisibility(any ? View.VISIBLE : View.GONE);
+        }
+        if (emptyHint != null) emptyHint.setVisibility(anyAll ? View.GONE : View.VISIBLE);
+    }
+
+    // ---------- 各分项 ----------
+
+    private String modeLabel() {
+        float f = Prefs.font(this);
+        if (f >= 1.25f) return "超大模式";
+        if (f >= 1.1f) return "大字体模式";
+        return "普通模式";
+    }
+
+    private void modeDialog() {
+        final String[] names = {"普通模式", "大字体模式", "超大模式"};
+        final float[] vals = {1.0f, 1.12f, 1.25f};
+        int cur = 0;
+        float f = Prefs.font(this);
+        if (f >= 1.25f) cur = 2; else if (f >= 1.1f) cur = 1;
+        Ui.dialog(this).setTitle("模式选择")
+                .setSingleChoiceItems(names, cur, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        Prefs.setFont(SettingsActivity.this, vals[which]);
+                        d.dismiss();
+                        Toast.makeText(SettingsActivity.this, "已切换为" + names[which], Toast.LENGTH_SHORT).show();
+                        recreate();
+                    }
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void notifyDialog() {
+        final String s1 = Prefs.sound(this) ? "提示音：开" : "提示音：关";
+        final String s2 = Prefs.sound(this) ? "关闭提示音" : "开启提示音";
+        Ui.dialog(this).setTitle("消息通知")
+                .setMessage("当前：" + s1 + "\n新消息通知由系统通知通道发出，同一个会话的多条消息会合并成一条摘要。")
+                .setNegativeButton("关闭", null)
+                .setNeutralButton("系统通知设置", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { openNotifySettings(); }
+                })
+                .setPositiveButton(s2, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        Prefs.setSound(SettingsActivity.this, !Prefs.sound(SettingsActivity.this));
+                        Toast.makeText(SettingsActivity.this, Prefs.sound(SettingsActivity.this) ? "提示音已开启" : "提示音已关闭",
+                                Toast.LENGTH_SHORT).show();
+                        recreate();
+                    }
+                }).show();
+    }
+
+    private void openNotifySettings() {
+        try {
+            Intent i = new Intent("android.settings.APP_NOTIFICATION_SETTINGS");
+            i.putExtra("android.provider.extra.APP_PACKAGE", getPackageName());
+            startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "当前系统不支持跳转通知设置", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void dressDialog() {
+        Ui.dialog(this).setTitle("个性装扮与特权外显")
+                .setMessage("当前主题：" + ThemeManager.active(this).name + "\n可导入外部主题包，或切换内置配色。")
+                .setNegativeButton("关闭", null)
+                .setPositiveButton("主题包管理", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        startActivity(new Intent(SettingsActivity.this, ThemeActivity.class));
+                    }
+                }).show();
+    }
+
+    private String generalLabel() {
+        return Prefs.darkModeLabel(this) + " · " + fontLabel();
+    }
+
+    private void generalDialog() {
+        final String[] items = {
+                "深色模式：" + Prefs.darkModeLabel(this),
+                "字体大小：" + fontLabel(),
+                "清理缓存（" + cacheLabel() + "）",
+                "清空本机聊天记录",
+                "检查更新（当前 " + Updater.currentVersion(this) + "）",
+                "导出崩溃日志"
+        };
+        Ui.dialog(this).setTitle("通用").setItems(items, new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int which) {
+                switch (which) {
+                    case 0: {
+                        int next = (Prefs.darkMode(SettingsActivity.this) + 1) % 3;
+                        Prefs.setDarkMode(SettingsActivity.this, next);
+                        Toast.makeText(SettingsActivity.this, "深色模式：" + Prefs.darkModeLabel(SettingsActivity.this),
+                                Toast.LENGTH_SHORT).show();
+                        recreate();
+                        break;
+                    }
+                    case 1: pickFont(); break;
+                    case 2: confirmClearCache(); break;
+                    case 3: confirmClearAll(); break;
+                    case 4: Updater.check(SettingsActivity.this, true); break;
+                    case 5: exportCrash(); break;
+                    default: break;
+                }
+            }
+        }).setNegativeButton("关闭", null).show();
+    }
+
+    private void collectList() {
+        Ui.dialog(this).setTitle("个人信息收集清单")
+                .setMessage("为了完成即时通讯功能，本机与自有服务器会处理以下信息：\n\n"
+                        + "1. 账号信息：云烨号、昵称、头像，用于登录与展示。\n"
+                        + "2. 消息内容：文本、图片、文件、语音，仅在你与对方之间，经自有服务器转发。\n"
+                        + "3. 联系人关系：好友、群成员，用于会话列表与群聊。\n"
+                        + "4. 设备信息：登录设备标识与时间，用于设备管理。\n"
+                        + "5. 崩溃日志：仅存本机，不自动上传，由你手动复制反馈。\n\n"
+                        + "以上信息不用于广告、画像或任何第三方分析。")
+                .setPositiveButton("好", null).show();
+    }
+
+    private void thirdPartyList() {
+        Ui.dialog(this).setTitle("第三方个人信息共享清单")
+                .setMessage("本应用未接入任何第三方 SDK（无广告、无统计、无厂商推送、无第三方登录）。\n\n"
+                        + "因此不存在向第三方共享、转让或公开披露个人信息的情况。\n"
+                        + "唯一的外部访问是更新检查与官网，只会携带版本号请求自有服务器。")
+                .setPositiveButton("好", null).show();
+    }
+
+    private void protectDialog() {
+        Ui.dialog(this).setTitle("个人信息保护设置")
+                .setMessage("凭据已用 AndroidKeyStore 加密存储；登录失效自动静默重登，不落明文密码。")
+                .setNegativeButton("关闭", null)
+                .setNeutralButton("清空聊天记录", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { confirmClearAll(); }
+                })
+                .setPositiveButton("设备管理", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { showSessions(); }
+                }).show();
+    }
+
+    private void aboutDialog() {
+        Ui.dialog(this).setTitle("云烨 v" + Updater.currentVersion(this))
+                .setMessage("一个自建即时通讯客户端。\n服务端 Node + SQLite，支持多设备登录、图片/文件/语音消息、群聊、动态与主题包。\n\n官网：" + OFFICIAL_URL)
+                .setNegativeButton("导出日志", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { exportCrash(); }
+                })
+                .setNeutralButton("检查更新", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { Updater.check(SettingsActivity.this, true); }
+                })
+                .setPositiveButton("打开官网", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { openOfficial(); }
+                }).show();
+    }
+
+    private void confirmQuit() {
+        Ui.dialog(this)
+                .setTitle("退出当前账号")
+                .setMessage("退出后需要重新输入账号密码，本机聊天记录会保留。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("退出", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dlg, int which) {
+                        Store.get(SettingsActivity.this).stopPoll();
+                        NotifyService.stop(SettingsActivity.this);
+                        Api.clearSession(SettingsActivity.this);
+                        Intent i = new Intent(SettingsActivity.this, LoginActivity.class);
+                        i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                        startActivity(i);
+                        finishAffinity();
+                    }
+                }).show();
+    }
+
     @Override protected void onResume() {
         super.onResume();
-        if (nameView != null) nameView.setText(Api.nickname(this));
-        if (noView != null) noView.setText("云烨号：" + Api.account(this));
     }
 
     /** 官网地址：应用市场外，用户了解与下载的统一入口。 */
