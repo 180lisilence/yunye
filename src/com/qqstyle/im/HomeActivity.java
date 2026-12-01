@@ -68,7 +68,7 @@ public class HomeActivity extends Activity implements Store.Listener {
         Ui.Avatar me = new Ui.Avatar(this, "我", 0xFF3B7BFF, Ui.dp(this, 34));
         bar.addView(me);
         me.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { toggleDrawer(); }
+            @Override public void onClick(View v) { startActivity(new Intent(HomeActivity.this, MineActivity.class)); }
         });
 
         barTitle = Ui.boldText(this, "消息", 17.5f, Color.WHITE);
@@ -561,9 +561,22 @@ public class HomeActivity extends Activity implements Store.Listener {
         list.setOrientation(LinearLayout.VERTICAL);
         sv.addView(list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        TextView csearch = Ui.text(this, "🔍  搜索好友、群聊、云烨号", 13, Ui.TEXT_HINT);
+        csearch.setGravity(Gravity.CENTER);
+        csearch.setBackground(Ui.roundStroke(0xFFF3F3F5, Ui.dp(this, 18), 0xFFE8E8EC, Ui.dp(this, 1)));
+        LinearLayout.LayoutParams csp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 38));
+        csp.leftMargin = Ui.dp(this, 16);
+        csp.rightMargin = Ui.dp(this, 16);
+        csp.topMargin = Ui.dp(this, 10);
+        csp.bottomMargin = Ui.dp(this, 10);
+        csearch.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(HomeActivity.this, SearchActivity.class)); }
+        });
+        list.addView(csearch, csp);
+
         Object[][] quick = {
                 {Integer.valueOf(Ui.Ico.ADD_FRIEND), Integer.valueOf(0xFF12B7F5), "新朋友"},
-                {Integer.valueOf(Ui.Ico.GROUP), Integer.valueOf(0xFF6C7BFF), "群聊"},
+                {Integer.valueOf(Ui.Ico.GROUP), Integer.valueOf(0xFF6C7BFF), "群通知"},
                 {Integer.valueOf(Ui.Ico.DEVICE), Integer.valueOf(0xFF36C5A0), "设备"},
         };
         for (final Object[] q : quick) {
@@ -591,7 +604,7 @@ public class HomeActivity extends Activity implements Store.Listener {
             r.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (ql.equals("新朋友")) startActivity(new Intent(HomeActivity.this, FriendRequestsActivity.class));
-                    else if (ql.equals("群聊")) startActivity(new Intent(HomeActivity.this, GroupsActivity.class));
+                    else if (ql.equals("群通知")) startActivity(new Intent(HomeActivity.this, GroupsActivity.class));
                     else startActivity(new Intent(HomeActivity.this, DevicesActivity.class));
                 }
             });
@@ -717,23 +730,47 @@ public class HomeActivity extends Activity implements Store.Listener {
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(new Ui.Avatar(this, "我", 0xFF3B7BFF, Ui.dp(this, 42)));
+        top.addView(new Ui.Avatar(this, Api.nickname(this), Api.color(this), Ui.dp(this, 42)));
+        top.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(HomeActivity.this, MineActivity.class)); }
+        });
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams mp = Ui.lpw(1);
         mp.leftMargin = Ui.dp(this, 12);
-        mid.addView(Ui.boldText(this, "我的空间", 16, Ui.TEXT_MAIN));
-        TextView s = Ui.text(this, "分享生活，留住感动", 12, Ui.TEXT_SUB);
+        mid.addView(Ui.boldText(this, "动态", 17, Ui.TEXT_MAIN));
+        TextView s = Ui.text(this, "关注的人最近都在发什么", 12, Ui.TEXT_SUB);
         LinearLayout.LayoutParams sp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         sp.topMargin = Ui.dp(this, 3);
         mid.addView(s, sp);
         top.addView(mid, mp);
-        TextView enter = Ui.text(this, "进入空间 ›", 12, Ui.BLUE);
+        TextView enter = Ui.text(this, "⊞", 19, Ui.TEXT_SUB);
         enter.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openMoments(false); }
+            @Override public void onClick(View v) {
+                new android.app.AlertDialog.Builder(HomeActivity.this).setItems(
+                        new String[]{"好友动态", "空间相册", "我的收藏", "扫一扫"},
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override public void onClick(android.content.DialogInterface d, int w) {
+                                if (w == 0) openMoments(false);
+                                else if (w == 1) startActivity(new Intent(HomeActivity.this, AlbumActivity.class));
+                                else if (w == 2) startActivity(new Intent(HomeActivity.this, FavoritesActivity.class));
+                                else startActivity(new Intent(HomeActivity.this, ScanActivity.class));
+                            }
+                        }).show();
+            }
         });
         top.addView(enter);
         header.addView(top);
+
+        TextView dsearch = Ui.text(this, "🔍  搜索动态、好友、聊天记录", 13, Ui.TEXT_HINT);
+        dsearch.setGravity(Gravity.CENTER);
+        dsearch.setBackground(Ui.roundStroke(0xFFF3F3F5, Ui.dp(this, 18), 0xFFE8E8EC, Ui.dp(this, 1)));
+        LinearLayout.LayoutParams dsp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 36));
+        dsp.topMargin = Ui.dp(this, 12);
+        dsearch.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(HomeActivity.this, SearchActivity.class)); }
+        });
+        header.addView(dsearch, dsp);
 
         TextView add = Ui.text(this, "记录此刻", 13, Ui.TEXT_SUB);
         add.setGravity(Gravity.CENTER);

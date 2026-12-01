@@ -746,6 +746,9 @@ db.exec(`CREATE TABLE IF NOT EXISTS wallet(uid INTEGER PRIMARY KEY, balance INTE
 db.exec(`CREATE TABLE IF NOT EXISTS transfers(id INTEGER PRIMARY KEY AUTOINCREMENT, msg INTEGER, conv INTEGER,
   from_uid INTEGER, to_uid INTEGER, amount INTEGER, note TEXT, status TEXT NOT NULL DEFAULT 'pending', at INTEGER);`);
 db.exec(`INSERT OR IGNORE INTO wallet(uid,balance) SELECT id, 100000 FROM users;`);
+db.exec(`CREATE TABLE IF NOT EXISTS redpackets(id INTEGER PRIMARY KEY AUTOINCREMENT, msg INTEGER, conv INTEGER,
+  from_uid INTEGER, total INTEGER, count INTEGER, left_count INTEGER, left_amount INTEGER, note TEXT, at INTEGER);`);
+db.exec(`CREATE TABLE IF NOT EXISTS redpacket_grabs(rid INTEGER, uid INTEGER, amount INTEGER, at INTEGER, PRIMARY KEY(rid,uid));`);
 db.exec(`CREATE TABLE IF NOT EXISTS crashes(
   id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER NOT NULL, file TEXT, text TEXT NOT NULL, at INTEGER NOT NULL);`);
 
@@ -803,6 +806,60 @@ function wake() {
 }
 
 const server = app.listen(PORT, '127.0.0.1', () => console.log('[yunye-api] listening 127.0.0.1:' + PORT));
+
+/* ---------------- 站内零钱：红包 ---------------- */
+const rnd = (n) => Math.floor(Math.random() * n);
+
+app.post('/api/wallet/redpacket', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const conv = Number(req.body.conv);
+  const total = cents(req.body.amount);
+  const count = Math.max(1, Math.min(50, Number(req.body.count || 1)));
+  const note = String(req.body.note || '').slice(0, 40);
+  if (!total || total < count) return res.status(400).json({ error: 'bad-amount', hint: '每个红包至少 0.01 元' });
+  if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
+  const w = db.prepare('SELECT balance FROM wallet WHERE uid=?').get(u.uid);
+  const bal = w ? w.balance : 0;
+  if (bal < total) return res.status(400).json({ error: 'insufficient', hint: '零钱余额不足，当前 ' + yuan(bal) + ' 元' });
+  db.prepare('UPDATE wallet SET balance=balance-? WHERE uid=?').run(total, u.uid);
+  const body = '红包 ¥' + yuan(total) + ' · ' + count + '个 · 待抢 0/' + count + (note ? '｜' + note : '');
+  const id = db.prepare(`INSERT INTO messages(conv,sender,kind,body,client_id,created_at,media_url,media_name,media_size,media_dur)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).run(conv, u.uid, 'redpacket', body, null, now(), null, null, 0, 0).lastInsertRowid;
+  db.prepare('INSERT INTO redpackets(msg,conv,from_uid,total,count,left_count,left_amount,note,at) VALUES(?,?,?,?,?,?,?,?,?)')
+    .run(id, conv, u.uid, total, count, count, total, note, now());
+  const cur = q.getRead.get(conv, u.uid);
+  q.setRead.run(conv, u.uid, Math.max(cur ? cur.last_id : 0, Number(id)));
+  wake();
+  res.json({ message: shape(q.msgById.get(id), u.uid), balance: bal - total });
+}));
+
+app.post('/api/wallet/grab', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const msg = Number(req.body.msg);
+  const p = db.prepare('SELECT * FROM redpackets WHERE msg=?').get(msg);
+  if (!p) return res.status(404).json({ error: 'no-packet' });
+  if (!q.member.get(p.conv, u.uid)) return res.status(403).json({ error: 'not-member' });
+  const mine = db.prepare('SELECT * FROM redpacket_grabs WHERE rid=? AND uid=?').get(p.id, u.uid);
+  if (mine) return res.status(409).json({ error: 'grabbed', hint: '你已经抢过了，抢到 ¥' + yuan(mine.amount) });
+  if (p.left_count <= 0) return res.status(409).json({ error: 'empty', hint: '红包已被抢完' });
+  let amt;
+  if (p.left_count === 1) amt = p.left_amount;
+  else {
+    const max = Math.max(1, Math.floor(p.left_amount / p.left_count * 2) - 1);
+    amt = 1 + rnd(Math.max(1, Math.min(max, p.left_amount - (p.left_count - 1))));
+  }
+  db.prepare('INSERT OR IGNORE INTO wallet(uid,balance) VALUES(?,0)').run(u.uid);
+  db.prepare('UPDATE wallet SET balance=balance+? WHERE uid=?').run(amt, u.uid);
+  db.prepare('INSERT INTO redpacket_grabs(rid,uid,amount,at) VALUES(?,?,?,?)').run(p.id, u.uid, amt, now());
+  const lc = p.left_count - 1, la = p.left_amount - amt;
+  db.prepare('UPDATE redpackets SET left_count=?, left_amount=? WHERE id=?').run(lc, la, p.id);
+  const tail = lc === 0 ? ' · 已抢完' : ' · 待抢 ' + (p.count - lc) + '/' + p.count;
+  const nb = '红包 ¥' + yuan(p.total) + ' · ' + p.count + '个' + tail + (p.note ? '｜' + p.note : '');
+  db.prepare('UPDATE messages SET body=? WHERE id=?').run(nb, p.msg);
+  wake();
+  const w = db.prepare('SELECT balance FROM wallet WHERE uid=?').get(u.uid);
+  res.json({ ok: true, amount: amt, amountText: yuan(amt), left: lc, balance: w ? w.balance : 0, body: nb });
+}));
 
 /* ---------------- 站内钱包：转账 / 收款 ---------------- */
 const cents = (v) => Math.round(Number(v) * 100);
