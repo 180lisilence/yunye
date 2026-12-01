@@ -129,6 +129,7 @@ public class MineActivity extends Activity {
             }
         }), Ui.lpw(1));
         root.addView(footer);
+        setContentView(root);
     }
 
     private LinearLayout row(int ico, int color, String title, final Class<?> target, String extra) {
