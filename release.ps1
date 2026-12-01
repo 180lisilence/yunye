@@ -3,6 +3,7 @@ param(
   [Parameter(Mandatory=$true)][int]$VersionCode,
   [string]$Note = "",
   [switch]$SkipDevice,
+  [string]$AppNo = "8",
   [switch]$NoPush
 )
 $ErrorActionPreference = 'Continue'
@@ -33,6 +34,6 @@ if (-not $SkipDevice) {
 }
 
 # 4) 上传 APK + version.json + 源码包，5) 推 GitHub
-& $py 'E:\new-address\qq8\work\release.py' $VersionName $VersionCode $Note $(if($NoPush){'0'}else{'1'})
+& $py 'E:\new-address\qq8\work\release.py' $VersionName $VersionCode $Note $(if($NoPush){'0'}else{'1'}) $AppNo
 if ($LASTEXITCODE -ne 0) { throw '发布脚本失败' }
 Write-Host "[5/5] done"

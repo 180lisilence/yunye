@@ -171,9 +171,16 @@ public class SettingsActivity extends Activity {
         list.addView(Widgets.settingRow(this, Ui.Ico.INFO_CIRCLE, 0xFF2F7DD1, "关于 云烨", "v" + Updater.currentVersion(this), new View.OnClickListener() {
             @Override public void onClick(View v) {
                 Ui.dialog(SettingsActivity.this).setTitle("云烨 v" + Updater.currentVersion(SettingsActivity.this))
-                        .setMessage("一个自建即时通讯客户端。\n服务端 Node + SQLite，支持多设备登录、图片/文件/语音消息、群聊、动态与主题包。")
-                        .setPositiveButton("知道了", null).show();
+                        .setMessage("一个自建即时通讯客户端。\n服务端 Node + SQLite，支持多设备登录、图片/文件/语音消息、群聊、动态与主题包。\n\n官网：" + OFFICIAL_URL)
+                        .setNegativeButton("关闭", null)
+                        .setPositiveButton("打开官网", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) { openOfficial(); }
+                        }).show();
             }
+        }));
+        list.addView(Ui.divider(this));
+        list.addView(Widgets.settingRow(this, Ui.Ico.INFO, 0xFF12B7F5, "官方网站", "lizyi.asia/yunye/official", new View.OnClickListener() {
+            @Override public void onClick(View v) { openOfficial(); }
         }));
         list.addView(Ui.space(this, 24));
 
@@ -211,6 +218,21 @@ public class SettingsActivity extends Activity {
         super.onResume();
         if (nameView != null) nameView.setText(Api.nickname(this));
         if (noView != null) noView.setText("云烨号：" + Api.account(this));
+    }
+
+    /** 官网地址：应用市场外，用户了解与下载的统一入口。 */
+    private static final String OFFICIAL_URL = "https://lizyi.asia/yunye/official/";
+
+    private void openOfficial() {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(OFFICIAL_URL));
+            startActivity(i);
+        } catch (Exception e) {
+            // 没有浏览器时退化为复制链接
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("yunye", OFFICIAL_URL));
+            Toast.makeText(this, "没有可用浏览器，链接已复制：" + OFFICIAL_URL, Toast.LENGTH_LONG).show();
+        }
     }
 
     private String fontLabel() {
