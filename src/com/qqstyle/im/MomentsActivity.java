@@ -147,6 +147,8 @@ public class MomentsActivity extends Activity {
             android.widget.ImageView iv = new android.widget.ImageView(this);
             iv.setAdjustViewBounds(true);
             iv.setMinimumHeight(Ui.dp(this, 120));
+            iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            iv.setLayoutParams(Ui.lp(Ui.dp(this, 200), Ui.dp(this, 120)));
             iv.setBackground(Ui.round(Ui.PAGE_BG, Ui.dp(this, 6)));
             iv.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -163,9 +165,10 @@ public class MomentsActivity extends Activity {
                         @Override public void run() {
                             iv.setImageBitmap(bmp);
                             int w = bmp.getWidth();
-                            int vw = Math.min(Ui.dp(MomentsActivity.this, 240), w);
-                            if (vw < Ui.dp(MomentsActivity.this, 120)) vw = Ui.dp(MomentsActivity.this, 120);
-                            iv.setLayoutParams(Ui.lp(vw, (int) (vw * bmp.getHeight() / (float) w)));
+                            int vw = Ui.dp(MomentsActivity.this, 200);
+                            int vh = (int) (vw * bmp.getHeight() / (float) w);
+                            if (vh > Ui.dp(MomentsActivity.this, 300)) vh = Ui.dp(MomentsActivity.this, 300);
+                            iv.setLayoutParams(Ui.lp(vw, vh));
                         }
                     });
                 }

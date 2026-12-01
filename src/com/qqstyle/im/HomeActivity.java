@@ -584,6 +584,7 @@ public class HomeActivity extends Activity implements Store.Listener {
         list.addView(friendsBox, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         loadFriends();
 
+        sv.setPadding(0, 0, Ui.dp(this, 20), 0);
         android.widget.FrameLayout fl = new android.widget.FrameLayout(this);
         fl.addView(sv, new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

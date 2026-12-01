@@ -46,8 +46,12 @@ public class AddFriendActivity extends Activity {
         box.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         box.setBackgroundColor(Ui.CARD_BG);
         q = new EditText(this);
-        q.setHint("输入云烨号 / 账号，如 zhang");
+        q.setHint("输入云烨号 / 账号");
         q.setTextSize(14);
+        q.setTextColor(Ui.TEXT_MAIN);
+        q.setHintTextColor(Ui.TEXT_HINT);
+        q.setBackground(null);
+        q.setPadding(Ui.dp(this, 4), 0, Ui.dp(this, 4), 0);
         q.setSingleLine(true);
         box.addView(q, Ui.lpw(1));
         TextView go = Ui.boldText(this, "搜索", 14, Color.WHITE);

@@ -92,7 +92,8 @@ public class DevicesActivity extends Activity {
                 String when = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA)
                         .format(new Date(o.optLong("at")));
                 LinearLayout r = Widgets.row(this);
-                r.addView(new Ui.Avatar(this, current ? "本机" : "设备", current ? 0xFF3B7BFF : 0xFF36C5A0, Ui.dp(this, 40)));
+                if (i >= 6) break;
+                r.addView(new Ui.Avatar(this, current ? "本机" : "设备", Ui.BLUE, Ui.dp(this, 40)));
                 LinearLayout mid = new LinearLayout(this);
                 mid.setOrientation(LinearLayout.VERTICAL);
                 mid.addView(Ui.text(this, current ? "当前设备（本机）" : "设备 " + o.optString("token"), 15.5f, Ui.TEXT_MAIN));

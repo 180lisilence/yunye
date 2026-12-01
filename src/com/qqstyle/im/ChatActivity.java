@@ -905,6 +905,7 @@ public class ChatActivity extends Activity implements Store.Listener {
             TextView t = Ui.text(this, label, 13, Ui.TEXT_SUB);
             t.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 9));
             t.setBackground(Ui.round(Ui.PAGE_BG, Ui.dp(this, 8)));
+            fixBubbleSize(t);
             return t;
         }
         if (kind.equals("image")) {
@@ -986,7 +987,17 @@ public class ChatActivity extends Activity implements Store.Listener {
         body.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 9));
         body.setMaxWidth(Ui.dp(this, 252));
         body.setBackground(Ui.round(m.mine ? Ui.MY_BUBBLE : Ui.OTHER_BUBBLE, Ui.dp(this, Ui.BUBBLE_RADIUS)));
+        fixBubbleSize(body);
         return body;
+    }
+
+    /** 手动测量一次，避免父容器给一个过窄的宽度约束，把文字挤成竖条。 */
+    private void fixBubbleSize(View v) {
+        int maxW = Ui.dp(this, 252);
+        v.measure(View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
+                  View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int w = Math.min(v.getMeasuredWidth(), maxW);
+        v.setLayoutParams(Ui.lp(w, v.getMeasuredHeight()));
     }
 
     private void download(Store.Msg m) {

@@ -39,8 +39,7 @@ public final class Widgets {
         box.setGravity(Gravity.CENTER);
         int s = Ui.dp(c, sizeDp);
         box.setLayoutParams(new LinearLayout.LayoutParams(s, s));
-        int tone = Ui.blend(Ui.BLUE, bgColor, 0.18f);
-        box.setBackground(Ui.round(tone, Ui.dp(c, sizeDp / 5f)));
+        box.setBackground(Ui.round(Ui.BLUE, Ui.dp(c, sizeDp / 5f)));
         box.addView(new Ui.Ico(c, icoType, Ui.dp(c, sizeDp - 14)).tint(Color.WHITE));
         return box;
     }

@@ -80,6 +80,12 @@ public class GroupsActivity extends Activity {
         }
         if (count == 0) {
             list.addView(Ui.empty(this, Ui.Ico.GROUP, "还没有群聊", "点右上角 + 创建一个群"));
+            list.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (list == null || list.getChildCount() > 1) return;
+                    render();
+                }
+            }, 1500);
         }
     }
 }

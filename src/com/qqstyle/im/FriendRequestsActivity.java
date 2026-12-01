@@ -72,9 +72,7 @@ public class FriendRequestsActivity extends Activity {
     private void render(JSONArray arr) {
         list.removeAllViews();
         if (arr == null || arr.length() == 0) {
-            TextView t = Ui.text(this, "暂无新的好友申请", 13, Ui.TEXT_HINT);
-            t.setPadding(Ui.dp(this, 16), Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 18));
-            list.addView(t);
+            list.addView(Ui.empty(this, Ui.Ico.ADD_FRIEND, "暂无新的好友申请", "别人加你之后会出现在这里"));
             return;
         }
         for (int i = 0; i < arr.length(); i++) {
