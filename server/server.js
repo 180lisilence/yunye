@@ -72,6 +72,8 @@ const q = {
   lastMsg: db.prepare('SELECT * FROM messages WHERE conv=? ORDER BY id DESC LIMIT 1'),
   unread: db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.conv=? AND m.id > ?
      AND m.sender <> ?`),
+  atMe: db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.conv=? AND m.id > ?
+     AND m.sender <> ? AND m.kind='text' AND m.body LIKE ?`),
   getRead: db.prepare('SELECT last_id FROM reads WHERE conv=? AND uid=?'),
   setRead: db.prepare(`INSERT INTO reads(conv,uid,last_id) VALUES(?,?,?)
      ON CONFLICT(conv,uid) DO UPDATE SET last_id=MAX(last_id, excluded.last_id)`),
@@ -179,12 +181,13 @@ app.get('/api/conversations', wrap((req, res) => {
     const r = q.getRead.get(c.id, u.uid);
     const readId = r ? r.last_id : 0;
     const unread = q.unread.get(c.id, readId, u.uid).n;
+    const atMe = unread > 0 ? q.atMe.get(c.id, readId, u.uid, '%@' + (u.nickname || '') + '%').n : 0;
     const fromNick = last ? (q.uid.get(last.sender) || {}).nickname || '' : '';
     const members = c.type === 'group' ? q.members.all(c.id) : [];
     return {
       id: c.id, type: c.type, name: c.name, color: c.color, group: c.type === 'group',
       last: last ? { id: last.id, body: last.body, from: last.sender, fromNick, at: last.created_at, mine: last.sender === u.uid } : null,
-      unread, readId, lastId,
+      unread, atMe, readId, lastId,
       members: members.map(m => ({ id: m.id, name: m.nickname, account: m.account, color: m.color })),
     };
   });

@@ -467,7 +467,7 @@ public class HomeActivity extends Activity implements Store.Listener {
                 msgList.addView(Widgets.section(this, bucket == -1 ? "置顶"
                         : bucket == 0 ? "今天" : bucket == 1 ? "昨天" : "更早"));
             }
-            String pv = (c.muted ? "🔕 " : "") + c.preview();
+            String pv = (c.atMe > 0 ? "[有人@我] " : "") + (c.muted ? "🔕 " : "") + c.preview();
             if (com.qqstyle.im.data.Drafts.has(this, c.id)) {
                 String d = com.qqstyle.im.data.Drafts.get(this, c.id).trim();
                 if (d.length() > 24) d = d.substring(0, 24) + "…";

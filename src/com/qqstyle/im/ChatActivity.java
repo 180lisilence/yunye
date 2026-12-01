@@ -63,6 +63,8 @@ public class ChatActivity extends Activity implements Store.Listener {
     private static final int REQ_CAMERA = 1004;
 
     private LinearLayout msgBox, panel;
+    private LinearLayout inputBar, rootView;
+    private final java.util.Map<Long, Store.Msg> renderedMsgs = new java.util.HashMap<Long, Store.Msg>();
     private ScrollView sv;
     private EditText input;
     private TextView send, voiceHint, moreBtn;
@@ -78,6 +80,11 @@ public class ChatActivity extends Activity implements Store.Listener {
     private final List<Store.Msg> optimistic = new ArrayList<Store.Msg>();
     /** 正在上传的图片/文件：先占位显示缩略图 + 进度条，传完才真正发送。 */
     private final List<UploadTask> uploads = new ArrayList<UploadTask>();
+    /** 多选模式：长按任意气泡进入，点气泡勾选，底部条批量转发/删除。 */
+    private boolean selecting = false;
+    private final java.util.Set<Long> selectedIds = new java.util.HashSet<Long>();
+    private LinearLayout selectBar;
+    private TextView selCount;
 
     private static class UploadTask {
         long id;
@@ -152,6 +159,8 @@ public class ChatActivity extends Activity implements Store.Listener {
         bar2.setBackgroundColor(Ui.CARD_BG);
         bar2.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
         root.addView(bar2, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
+        inputBar = bar2;
+        rootView = root;
 
         final Ui.Ico voice = new Ui.Ico(this, Ui.Ico.VOICE, Ui.dp(this, 24)).tint(0xFF444444);
         bar2.addView(voice);
@@ -366,6 +375,53 @@ public class ChatActivity extends Activity implements Store.Listener {
         row.addView(panelItem("语音", new View.OnClickListener() {
             @Override public void onClick(View v) { panel.setVisibility(View.GONE); toggleRecord(); }
         }), lp);
+        if (group) {
+            row.addView(panelItem("@提醒", new View.OnClickListener() {
+                @Override public void onClick(View v) { panel.setVisibility(View.GONE); pickMention(); }
+            }), lp);
+        }
+    }
+
+    /** 群里 @ 某人：拉成员列表，选中把 @昵称 插到输入框光标处。 */
+    private void pickMention() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    final org.json.JSONObject info = Api.groupInfo(ChatActivity.this, convId);
+                    final org.json.JSONArray mem = info.optJSONArray("members");
+                    final List<String> names = new ArrayList<String>();
+                    if (mem != null) for (int i = 0; i < mem.length(); i++) {
+                        String n = mem.getJSONObject(i).optString("name");
+                        if (n != null && n.length() > 0 && !n.equals(Api.nickname(ChatActivity.this))) names.add(n);
+                    }
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (names.size() == 0) {
+                                Toast.makeText(ChatActivity.this, "群里没有其他人可以提醒", Toast.LENGTH_SHORT).show();
+                                return;
+                            }
+                            Ui.dialog(ChatActivity.this).setTitle("提醒谁看")
+                                    .setItems(names.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                                        @Override public void onClick(DialogInterface d, int which) {
+                                            String at = "@" + names.get(which);
+                                            int pos = input.getSelectionStart();
+                                            if (pos < 0) pos = input.getText().length();
+                                            String cur = input.getText().toString();
+                                            input.setText(cur.substring(0, pos) + at + " " + cur.substring(pos));
+                                            input.setSelection(pos + at.length() + 1);
+                                            input.requestFocus();
+                                        }
+                                    }).show();
+                        }
+                    });
+                } catch (Exception e) {
+                    final String msg = Api.friendly(e);
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() { Toast.makeText(ChatActivity.this, msg, Toast.LENGTH_SHORT).show(); }
+                    });
+                }
+            }
+        }, "yunye-mention").start();
     }
 
     private void pickImages() {
@@ -745,6 +801,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         }
         List<Store.Msg> msgs = Db.get(this).loadMsgs(convId, pageSize);
         msgBox.removeAllViews();
+        renderedMsgs.clear();
         renderedMax = 0;
         if (msgs.size() >= pageSize) {
             TextView older = Ui.text(this, "查看更早的消息", 12, Ui.BLUE);
@@ -886,6 +943,18 @@ public class ChatActivity extends Activity implements Store.Listener {
         LinearLayout.LayoutParams bp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         bp.leftMargin = Ui.dp(this, 8);
         bp.rightMargin = Ui.dp(this, 8);
+        if (selecting && m.id > 0) {
+            renderedMsgs.put(Long.valueOf(m.id), m);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    Long k = Long.valueOf(m.id);
+                    if (selectedIds.contains(k)) selectedIds.remove(k); else selectedIds.add(k);
+                    updateSelectBar();
+                    renderHistory();
+                }
+            });
+            if (selectedIds.contains(Long.valueOf(m.id))) row.setBackgroundColor(Ui.blend(Ui.BLUE, Ui.CARD_BG, 0.25f));
+        }
         if (m.mine) { row.addView(col, bp); row.addView(av); }
         else { row.addView(av); row.addView(col, bp); }
         msgBox.addView(row);
@@ -1130,6 +1199,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         items.add("收藏");
         items.add("引用回复");
         items.add("转发");
+        items.add("多选");
         items.add("删除");
         final String[] arr = items.toArray(new String[0]);
         Ui.dialog(this).setItems(arr, new DialogInterface.OnClickListener() {
@@ -1165,9 +1235,139 @@ public class ChatActivity extends Activity implements Store.Listener {
                     renderHistory();
                 } else if (act.equals("转发")) {
                     forward(m);
+                } else if (act.equals("多选")) {
+                    enterSelectMode();
                 }
             }
         }).show();
+    }
+
+    /** ------------------------ 多选批量操作 ------------------------ */
+
+    private void enterSelectMode() {
+        selecting = true;
+        selectedIds.clear();
+        if (selectBar == null) selectBar = buildSelectBar();
+        if (selectBar.getParent() == null && rootView != null && inputBar != null) {
+            int idx = rootView.indexOfChild(inputBar);
+            rootView.addView(selectBar, idx < 0 ? rootView.getChildCount() : idx);
+        }
+        selectBar.setVisibility(View.VISIBLE);
+        updateSelectBar();
+        renderHistory();
+    }
+
+    private void exitSelectMode() {
+        selecting = false;
+        selectedIds.clear();
+        if (selectBar != null) selectBar.setVisibility(View.GONE);
+        renderHistory();
+    }
+
+    private LinearLayout buildSelectBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(Ui.CARD_BG);
+        bar.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
+
+        TextView cancel = Ui.text(this, "取消", 14, Ui.TEXT_SUB);
+        cancel.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { exitSelectMode(); }
+        });
+        bar.addView(cancel);
+
+        selCount = Ui.text(this, "已选 0 条", 13, Ui.TEXT_SUB);
+        LinearLayout.LayoutParams cp = Ui.lpw(1);
+        cp.leftMargin = Ui.dp(this, 6);
+        bar.addView(selCount, cp);
+
+        TextView fwd = Ui.boldText(this, "转发", 14, Ui.BLUE);
+        fwd.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+        fwd.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { batchForward(); }
+        });
+        bar.addView(fwd);
+
+        TextView del = Ui.boldText(this, "删除", 14, 0xFFE05B5B);
+        del.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6));
+        del.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { batchDelete(); }
+        });
+        bar.addView(del);
+        return bar;
+    }
+
+    private void updateSelectBar() {
+        if (selCount == null) return;
+        selCount.setText(selectedIds.size() == 0 ? "点气泡选择要操作的消息"
+                : "已选 " + selectedIds.size() + " 条");
+    }
+
+    /** 选中的消息按 id 排序取出，保证转发顺序和界面一致。 */
+    private List<Store.Msg> selectedMsgs() {
+        List<Long> ids = new ArrayList<Long>(selectedIds);
+        java.util.Collections.sort(ids);
+        List<Store.Msg> out = new ArrayList<Store.Msg>();
+        for (Long id : ids) {
+            Store.Msg m = renderedMsgs.get(id);
+            if (m != null) out.add(m);
+        }
+        return out;
+    }
+
+    private void batchForward() {
+        final List<Store.Msg> picked = selectedMsgs();
+        if (picked.size() == 0) {
+            Toast.makeText(this, "先选几条消息", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final List<Store.Conv> targets = new ArrayList<Store.Conv>();
+        for (Store.Conv c : store.convs()) if (c.id != convId) targets.add(c);
+        if (targets.size() == 0) {
+            Toast.makeText(this, "没有可转发的会话", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String[] names = new String[targets.size()];
+        for (int i = 0; i < names.length; i++) names[i] = (targets.get(i).group ? "👥 " : "") + targets.get(i).name;
+        Ui.dialog(this).setTitle("转发 " + picked.size() + " 条到").setItems(names, new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int which) {
+                Store.Conv t = targets.get(which);
+                int ok = 0;
+                for (Store.Msg m : picked) {
+                    String kind = m.kind == null ? "text" : m.kind;
+                    if (kind.equals("text")) {
+                        if (m.body == null || m.body.trim().length() == 0) continue;
+                        store.send(t.id, m.body);
+                        ok++;
+                    } else if (kind.equals("image") || kind.equals("file") || kind.equals("voice")) {
+                        store.sendMedia(t.id, kind, m.body, m.mediaUrl, m.mediaName, m.mediaSize, m.mediaDur);
+                        ok++;
+                    }
+                }
+                exitSelectMode();
+                Toast.makeText(ChatActivity.this, "已转发 " + ok + " 条到「" + t.name + "」", Toast.LENGTH_SHORT).show();
+            }
+        }).show();
+    }
+
+    private void batchDelete() {
+        final List<Store.Msg> picked = selectedMsgs();
+        if (picked.size() == 0) {
+            Toast.makeText(this, "先选几条消息", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Ui.dialog(this).setTitle("删除 " + picked.size() + " 条消息")
+                .setMessage("只删除本机记录，服务端与对方都不受影响。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        for (Store.Msg m : picked) Db.get(ChatActivity.this).deleteMsg(m.id);
+                        exitSelectMode();
+                        Toast.makeText(ChatActivity.this, "已删除 " + picked.size() + " 条", Toast.LENGTH_SHORT).show();
+                    }
+                }).show();
     }
 
     /** 转发：选一个已有会话，文本按原样重发，图片/文件/语音带上原 media 信息。 */
