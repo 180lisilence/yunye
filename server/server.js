@@ -46,7 +46,6 @@ const addCol = (table, col, type) => {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
   if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
 };
-addCol('sessions', 'seen_at', 'INTEGER');
 addCol('messages', 'media_url', 'TEXT');
 addCol('messages', 'media_name', 'TEXT');
 addCol('messages', 'media_size', 'INTEGER');
@@ -136,24 +135,12 @@ const auth = (req) => {
   const t = h.startsWith('Bearer ') ? h.slice(7) : (req.query.t || '');
   if (!t) return null;
   const s = q.sess.get(t);
-  if (!s) return null;
-  // 活跃续期：节流到 60 秒一次，只为「登录设备」页能显示最后活跃时间
-  const ts = now();
-  const seen = s.seen_at || s.created_at || 0;
-  if (ts - seen > 60000) {
-    try { db.prepare('UPDATE sessions SET seen_at=? WHERE token=?').run(ts, t); } catch (e) {}
-  }
-  return { token: t, uid: s.uid, nickname: s.nickname, account: s.account, color: s.color, since: s.created_at, seen };
+  return s ? { token: t, uid: s.uid, nickname: s.nickname, account: s.account, color: s.color } : null;
 };
 
 const need = (req, res) => {
   const u = auth(req);
-  if (!u) {
-    // 区分「没带 token」与「token 已失效」：客户端据此给出不同提示，不再一律说“已被清除”
-    const hasTok = !!(req.headers.authorization || req.query.t);
-    res.status(401).json({ error: 'unauthorized', reason: hasTok ? 'session-not-found' : 'no-token' });
-    return null;
-  }
+  if (!u) { res.status(401).json({ error: 'unauthorized' }); return null; }
   return u;
 };
 
@@ -291,7 +278,6 @@ app.post('/api/typing', wrap((req, res) => {
 app.get('/api/typing', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const conv = Number(req.query.conv);
-  if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
   const rows = db.prepare('SELECT uid,at FROM typing WHERE conv=? AND at>?').all(conv, now() - 8000);
   res.json({ items: rows.filter(r => r.uid !== u.uid).map(r => r.uid) });
 }));
@@ -323,10 +309,6 @@ app.post('/api/direct', wrap((req, res) => {
 }));
 
 /* ---------------- 文件上传 ---------------- */
-// 只允许常见的图片/音频/文档类型，避免把可执行文件、脚本、网页当附件传上来
-const UPLOAD_EXT = new Set(['jpg','jpeg','png','gif','webp','bmp','heic',
-  'mp3','m4a','amr','aac','wav','ogg','opus','mp4','mov',
-  'txt','pdf','doc','docx','xls','xlsx','ppt','pptx','zip','rar','7z']);
 app.post('/api/upload', express.raw({ type: '*/*', limit: '30mb' }), wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const kind = String(req.query.kind || 'file');
@@ -334,9 +316,8 @@ app.post('/api/upload', express.raw({ type: '*/*', limit: '30mb' }), wrap((req, 
   const buf = req.body;
   if (!buf || !buf.length) return res.status(400).json({ error: 'empty' });
   if (buf.length > 25 * 1024 * 1024) return res.status(413).json({ error: 'too-large', hint: '单个文件不能超过 25MB' });
-  const rawExt = name.includes('.') ? name.split('.').pop().toLowerCase() : 'bin';
-  const ext = rawExt.replace(/[^a-z0-9]/g, '').slice(0, 8) || 'bin';
-  if (!UPLOAD_EXT.has(ext)) return res.status(415).json({ error: 'bad-type', hint: '不支持该文件类型：' + ext });
+  const rawExt = name.includes('.') ? name.split('.').pop() : 'bin';
+  const ext = rawExt.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8) || 'bin';
   const fn = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`;
   fs.writeFileSync(path.join(FILES_DIR, fn), buf);
   res.json({ url: `/yunye/files/${fn}`, name, size: buf.length, kind });
@@ -539,16 +520,10 @@ app.post('/api/convs/clear', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const conv = Number(req.body.conv);
   if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
-  const c = q.conv.get(conv);
-  // 群聊里清空不能删掉别人的消息，这类操作只能在本人本机做
-  if (c && c.type === 'group') {
-    q.setRead.run(conv, u.uid, db.prepare('SELECT COALESCE(MAX(id),0) m FROM messages WHERE conv=?').get(conv).m);
-    return res.json({ ok: true, scope: 'local-only', hint: '群聊只在服务端标记已读，历史消息需要在本机清理' });
-  }
   db.prepare('DELETE FROM messages WHERE conv=?').run(conv);
   db.prepare('UPDATE reads SET last_id=0 WHERE conv=?').run(conv);
   wake();
-  res.json({ ok: true, scope: 'conv' });
+  res.json({ ok: true });
 }));
 
 /* ---------------- 好友备注 / 分组 / 黑名单 ---------------- */
@@ -666,35 +641,15 @@ function momentShape(m, uid) {
            at: m.created_at, likes: likes, liked: !!mine, comments: cm, mine: m.uid === uid };
 }
 
-/** 好友 uid 列表（只取已接受的关系）。 */
-function friendIds(uid) {
-  return db.prepare(`SELECT CASE WHEN a=? THEN b ELSE a END AS id FROM friendships
-      WHERE (a=? OR b=?) AND status='accepted'`).all(uid, uid, uid).map(r => r.id);
-}
-
-/** 动态可见性：本人或好友可见，其余一律不可见。 */
-function momentVisible(m, uid, fids) {
-  if (!m) return false;
-  if (m.uid === uid) return true;
-  return fids ? fids.includes(m.uid) : friendIds(uid).includes(m.uid);
-}
-
 app.get('/api/moments', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
-  const fids = friendIds(u.uid);
-  // 只给本人和好友的动态，不再把全站动态推给任意登录用户
-  const visible = [u.uid].concat(fids);
-  const rows = db.prepare(`SELECT * FROM moments WHERE uid IN (${visible.map(() => '?').join(',')})
-      ORDER BY id DESC LIMIT 50`).all(...visible);
+  const rows = db.prepare('SELECT * FROM moments ORDER BY id DESC LIMIT 50').all();
   res.json({ moments: rows.map(m => momentShape(m, u.uid)) });
 }));
 
 app.post('/api/moments/like', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const mid = Number(req.body.id);
-  const m = db.prepare('SELECT * FROM moments WHERE id=?').get(mid);
-  if (!m) return res.status(404).json({ error: 'no-moment' });
-  if (!momentVisible(m, u.uid)) return res.status(403).json({ error: 'not-visible' });
   const has = db.prepare('SELECT 1 x FROM moment_likes WHERE mid=? AND uid=?').get(mid, u.uid);
   if (has) db.prepare('DELETE FROM moment_likes WHERE mid=? AND uid=?').run(mid, u.uid);
   else db.prepare('INSERT INTO moment_likes(mid,uid) VALUES(?,?)').run(mid, u.uid);
@@ -706,9 +661,6 @@ app.post('/api/moments/comment', wrap((req, res) => {
   const mid = Number(req.body.id);
   const body = String(req.body.body || '').trim();
   if (!body) return res.status(400).json({ error: 'empty' });
-  const m = db.prepare('SELECT * FROM moments WHERE id=?').get(mid);
-  if (!m) return res.status(404).json({ error: 'no-moment' });
-  if (!momentVisible(m, u.uid)) return res.status(403).json({ error: 'not-visible' });
   db.prepare('INSERT INTO moment_comments(mid,uid,body,created_at) VALUES(?,?,?,?)').run(mid, u.uid, body.slice(0, 500), now());
   res.json({ ok: true });
 }));
@@ -716,9 +668,6 @@ app.post('/api/moments/comment', wrap((req, res) => {
 app.get('/api/moments/comments', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const mid = Number(req.query.id);
-  const m = db.prepare('SELECT * FROM moments WHERE id=?').get(mid);
-  if (!m) return res.status(404).json({ error: 'no-moment' });
-  if (!momentVisible(m, u.uid)) return res.status(403).json({ error: 'not-visible' });
   const rows = db.prepare('SELECT c.*, x.nickname AS name FROM moment_comments c JOIN users x ON x.id=c.uid WHERE mid=? ORDER BY c.id ASC').all(mid);
   res.json({ comments: rows.map(r => ({ name: r.name, body: r.body, at: r.created_at, mine: r.uid === u.uid })) });
 }));
@@ -729,7 +678,7 @@ addCol('users', 'avatar', 'TEXT');
 /* ---------------- 收藏（云端同步） ---------------- */
 
 app.post('/api/favs', wrap((req, res) => {
-  const u = need(req, res); if (!u) return;
+  const u = auth(req);
   const b = req.body || {};
   db.prepare('INSERT INTO favs(uid,conv,sender,body,media,kind,at) VALUES(?,?,?,?,?,?,?)')
     .run(u.uid, b.conv || 0, b.sender || '', b.body || '', b.media || '', b.kind || '', b.at || now());
@@ -737,13 +686,13 @@ app.post('/api/favs', wrap((req, res) => {
 }));
 
 app.get('/api/favs', wrap((req, res) => {
-  const u = need(req, res); if (!u) return;
+  const u = auth(req);
   const rows = db.prepare('SELECT conv,sender,body,media,kind,at FROM favs WHERE uid=? ORDER BY id DESC LIMIT 300').all(u.uid);
   res.json({ items: rows.map(r => ({ conv: r.conv, sender: r.sender, body: r.body, media: r.media, kind: r.kind, at: r.at })) });
 }));
 
 app.post('/api/favs/clear', wrap((req, res) => {
-  const u = need(req, res); if (!u) return;
+  const u = auth(req);
   db.prepare('DELETE FROM favs WHERE uid=?').run(u.uid);
   res.json({ ok: true });
 }));
@@ -780,15 +729,8 @@ app.post('/api/me/password', wrap((req, res) => {
 
 app.get('/api/sessions', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
-  const rows = db.prepare('SELECT token, created_at, seen_at FROM sessions WHERE uid=? ORDER BY created_at DESC').all(u.uid);
-  res.json({ sessions: rows.map(r => ({ token: r.token.slice(0, 8), at: r.created_at, seen: r.seen_at || r.created_at, current: r.token === u.token ? 1 : 0, full: r.token })) });
-}));
-
-/** 登录态自检：客户端启动或 401 后调用，用来区分“会话不存在”和“没带 token”。 */
-app.get('/api/session/state', wrap((req, res) => {
-  const u = auth(req);
-  if (!u) return res.status(401).json({ error: 'unauthorized', reason: 'session-not-found' });
-  res.json({ ok: true, token: u.token.slice(0, 8), since: u.since, seen: u.seen });
+  const rows = db.prepare('SELECT token, created_at FROM sessions WHERE uid=? ORDER BY created_at DESC').all(u.uid);
+  res.json({ sessions: rows.map(r => ({ token: r.token.slice(0, 8), at: r.created_at, current: r.token === u.token ? 1 : 0, full: r.token })) });
 }));
 
 app.post('/api/sessions/kick', wrap((req, res) => {
@@ -876,64 +818,47 @@ app.post('/api/wallet/redpacket', wrap((req, res) => {
   const note = String(req.body.note || '').slice(0, 40);
   if (!total || total < count) return res.status(400).json({ error: 'bad-amount', hint: '每个红包至少 0.01 元' });
   if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
-  // 扣款与写红包记录必须同一个事务，否则并发下会扣了钱没出红包 / 余额变成负数
-  const tx = db.transaction(() => {
-    const w = db.prepare('SELECT balance FROM wallet WHERE uid=?').get(u.uid);
-    const bal = w ? w.balance : 0;
-    if (bal < total) return { err: 'insufficient', bal };
-    db.prepare('UPDATE wallet SET balance=balance-? WHERE uid=?').run(total, u.uid);
-    const body = '红包 ¥' + yuan(total) + ' · ' + count + '个 · 待抢 0/' + count + (note ? '｜' + note : '');
-    const id = db.prepare(`INSERT INTO messages(conv,sender,kind,body,client_id,created_at,media_url,media_name,media_size,media_dur)
-        VALUES(?,?,?,?,?,?,?,?,?,?)`).run(conv, u.uid, 'redpacket', body, null, now(), null, null, 0, 0).lastInsertRowid;
-    db.prepare('INSERT INTO redpackets(msg,conv,from_uid,total,count,left_count,left_amount,note,at) VALUES(?,?,?,?,?,?,?,?,?)')
-      .run(id, conv, u.uid, total, count, count, total, note, now());
-    const cur = q.getRead.get(conv, u.uid);
-    q.setRead.run(conv, u.uid, Math.max(cur ? cur.last_id : 0, Number(id)));
-    return { id, bal };
-  });
-  const r = tx();
-  if (r.err === 'insufficient') {
-    return res.status(400).json({ error: 'insufficient', hint: '零钱余额不足，当前 ' + yuan(r.bal) + ' 积分' });
-  }
+  const w = db.prepare('SELECT balance FROM wallet WHERE uid=?').get(u.uid);
+  const bal = w ? w.balance : 0;
+  if (bal < total) return res.status(400).json({ error: 'insufficient', hint: '零钱余额不足，当前 ' + yuan(bal) + ' 元' });
+  db.prepare('UPDATE wallet SET balance=balance-? WHERE uid=?').run(total, u.uid);
+  const body = '红包 ¥' + yuan(total) + ' · ' + count + '个 · 待抢 0/' + count + (note ? '｜' + note : '');
+  const id = db.prepare(`INSERT INTO messages(conv,sender,kind,body,client_id,created_at,media_url,media_name,media_size,media_dur)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).run(conv, u.uid, 'redpacket', body, null, now(), null, null, 0, 0).lastInsertRowid;
+  db.prepare('INSERT INTO redpackets(msg,conv,from_uid,total,count,left_count,left_amount,note,at) VALUES(?,?,?,?,?,?,?,?,?)')
+    .run(id, conv, u.uid, total, count, count, total, note, now());
+  const cur = q.getRead.get(conv, u.uid);
+  q.setRead.run(conv, u.uid, Math.max(cur ? cur.last_id : 0, Number(id)));
   wake();
-  res.json({ message: shape(q.msgById.get(r.id), u.uid), balance: r.bal - total });
+  res.json({ message: shape(q.msgById.get(id), u.uid), balance: bal - total });
 }));
 
 app.post('/api/wallet/grab', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const msg = Number(req.body.msg);
-  const p0 = db.prepare('SELECT * FROM redpackets WHERE msg=?').get(msg);
-  if (!p0) return res.status(404).json({ error: 'no-packet' });
-  if (!q.member.get(p0.conv, u.uid)) return res.status(403).json({ error: 'not-member' });
-  if (p0.from_uid === u.uid) return res.status(400).json({ error: 'self-grab', hint: '不能抢自己发的红包' });
-  // 抢红包整段放进事务：并发抢最后一个时，余额、剩余个数、领取记录必须一起变
-  const tx = db.transaction(() => {
-    const p = db.prepare('SELECT * FROM redpackets WHERE msg=?').get(msg);
-    if (!p) return { code: 404, error: 'no-packet' };
-    const mine = db.prepare('SELECT * FROM redpacket_grabs WHERE rid=? AND uid=?').get(p.id, u.uid);
-    if (mine) return { code: 409, error: 'grabbed', hint: '你已经抢过了，抢到 ' + yuan(mine.amount) + ' 积分' };
-    if (p.left_count <= 0) return { code: 409, error: 'empty', hint: '红包已被抢完' };
-    let amt;
-    if (p.left_count === 1) amt = p.left_amount;
-    else {
-      const max = Math.max(1, Math.floor(p.left_amount / p.left_count * 2) - 1);
-      amt = 1 + rnd(Math.max(1, Math.min(max, p.left_amount - (p.left_count - 1))));
-    }
-    db.prepare('INSERT OR IGNORE INTO wallet(uid,balance) VALUES(?,0)').run(u.uid);
-    db.prepare('UPDATE wallet SET balance=balance+? WHERE uid=?').run(amt, u.uid);
-    db.prepare('INSERT INTO redpacket_grabs(rid,uid,amount,at) VALUES(?,?,?,?)').run(p.id, u.uid, amt, now());
-    const lc = p.left_count - 1, la = Math.max(0, p.left_amount - amt);
-    db.prepare('UPDATE redpackets SET left_count=?, left_amount=? WHERE id=?').run(lc, la, p.id);
-    const tail = lc === 0 ? ' · 已抢完' : ' · 待抢 ' + (p.count - lc) + '/' + p.count;
-    const nb = '红包 ¥' + yuan(p.total) + ' · ' + p.count + '个' + tail + (p.note ? '｜' + p.note : '');
-    db.prepare('UPDATE messages SET body=? WHERE id=?').run(nb, p.msg);
-    return { amt, lc, nb };
-  });
-  const r = tx();
-  if (r.error) return res.status(r.code || 400).json({ error: r.error, hint: r.hint });
+  const p = db.prepare('SELECT * FROM redpackets WHERE msg=?').get(msg);
+  if (!p) return res.status(404).json({ error: 'no-packet' });
+  if (!q.member.get(p.conv, u.uid)) return res.status(403).json({ error: 'not-member' });
+  const mine = db.prepare('SELECT * FROM redpacket_grabs WHERE rid=? AND uid=?').get(p.id, u.uid);
+  if (mine) return res.status(409).json({ error: 'grabbed', hint: '你已经抢过了，抢到 ¥' + yuan(mine.amount) });
+  if (p.left_count <= 0) return res.status(409).json({ error: 'empty', hint: '红包已被抢完' });
+  let amt;
+  if (p.left_count === 1) amt = p.left_amount;
+  else {
+    const max = Math.max(1, Math.floor(p.left_amount / p.left_count * 2) - 1);
+    amt = 1 + rnd(Math.max(1, Math.min(max, p.left_amount - (p.left_count - 1))));
+  }
+  db.prepare('INSERT OR IGNORE INTO wallet(uid,balance) VALUES(?,0)').run(u.uid);
+  db.prepare('UPDATE wallet SET balance=balance+? WHERE uid=?').run(amt, u.uid);
+  db.prepare('INSERT INTO redpacket_grabs(rid,uid,amount,at) VALUES(?,?,?,?)').run(p.id, u.uid, amt, now());
+  const lc = p.left_count - 1, la = p.left_amount - amt;
+  db.prepare('UPDATE redpackets SET left_count=?, left_amount=? WHERE id=?').run(lc, la, p.id);
+  const tail = lc === 0 ? ' · 已抢完' : ' · 待抢 ' + (p.count - lc) + '/' + p.count;
+  const nb = '红包 ¥' + yuan(p.total) + ' · ' + p.count + '个' + tail + (p.note ? '｜' + p.note : '');
+  db.prepare('UPDATE messages SET body=? WHERE id=?').run(nb, p.msg);
   wake();
   const w = db.prepare('SELECT balance FROM wallet WHERE uid=?').get(u.uid);
-  res.json({ ok: true, amount: r.amt, amountText: yuan(r.amt), left: r.lc, balance: w ? w.balance : 0, body: r.nb });
+  res.json({ ok: true, amount: amt, amountText: yuan(amt), left: lc, balance: w ? w.balance : 0, body: nb });
 }));
 
 /* ---------------- 站内钱包：转账 / 收款 ---------------- */
@@ -951,57 +876,43 @@ app.post('/api/wallet/transfer', wrap((req, res) => {
   const conv = Number(req.body.conv);
   const amount = cents(req.body.amount);
   const note = String(req.body.note || '').slice(0, 60);
-  if (!amount || amount < 1) return res.status(400).json({ error: 'bad-amount', hint: '金额至少 0.01 积分' });
+  if (!amount || amount < 1) return res.status(400).json({ error: 'bad-amount', hint: '金额至少 0.01 元' });
   if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
   const c = q.conv.get(conv);
   if (!c) return res.status(404).json({ error: 'no-conv' });
   const mem = q.members.all(conv).filter(m => m.id !== u.uid);
   if (mem.length !== 1) return res.status(400).json({ error: 'need-single-target', hint: '暂时只支持一对一转账' });
   const to = mem[0].id;
-  // 扣款与生成转账单同一个事务，避免扣了钱却没有转账记录
-  const tx = db.transaction(() => {
-    const w = db.prepare('SELECT balance FROM wallet WHERE uid=?').get(u.uid);
-    const bal = w ? w.balance : 0;
-    if (bal < amount) return { err: 'insufficient', bal };
-    db.prepare('UPDATE wallet SET balance=balance-? WHERE uid=?').run(amount, u.uid);
-    const body = '转账 ¥' + yuan(amount) + ' · 待收款' + (note ? '｜' + note : '');
-    const id = db.prepare(`INSERT INTO messages(conv,sender,kind,body,client_id,created_at,media_url,media_name,media_size,media_dur)
-        VALUES(?,?,?,?,?,?,?,?,?,?)`).run(conv, u.uid, 'transfer', body, null, now(), null, null, 0, 0).lastInsertRowid;
-    db.prepare('INSERT INTO transfers(msg,conv,from_uid,to_uid,amount,note,status,at) VALUES(?,?,?,?,?,?,?,?)')
-      .run(id, conv, u.uid, to, amount, note, 'pending', now());
-    const cur = q.getRead.get(conv, u.uid);
-    q.setRead.run(conv, u.uid, Math.max(cur ? cur.last_id : 0, Number(id)));
-    return { id, bal };
-  });
-  const r = tx();
-  if (r.err === 'insufficient') {
-    return res.status(400).json({ error: 'insufficient', hint: '零钱积分不足，当前 ' + yuan(r.bal) + ' 积分' });
-  }
+  const w = db.prepare('SELECT balance FROM wallet WHERE uid=?').get(u.uid);
+  const bal = w ? w.balance : 0;
+  if (bal < amount) return res.status(400).json({ error: 'insufficient', hint: '零钱余额不足，当前 ' + yuan(bal) + ' 元' });
+  db.prepare('UPDATE wallet SET balance=balance-? WHERE uid=?').run(amount, u.uid);
+  const body = '转账 ¥' + yuan(amount) + ' · 待收款' + (note ? '｜' + note : '');
+  const id = db.prepare(`INSERT INTO messages(conv,sender,kind,body,client_id,created_at,media_url,media_name,media_size,media_dur)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).run(conv, u.uid, 'transfer', body, null, now(), null, null, 0, 0).lastInsertRowid;
+  db.prepare('INSERT INTO transfers(msg,conv,from_uid,to_uid,amount,note,status,at) VALUES(?,?,?,?,?,?,?,?)')
+    .run(id, conv, u.uid, to, amount, note, 'pending', now());
+  const cur = q.getRead.get(conv, u.uid);
+  q.setRead.run(conv, u.uid, Math.max(cur ? cur.last_id : 0, Number(id)));
   wake();
-  res.json({ message: shape(q.msgById.get(r.id), u.uid), balance: r.bal - amount });
+  res.json({ message: shape(q.msgById.get(id), u.uid), balance: bal - amount });
 }));
 
 app.post('/api/wallet/accept', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const msg = Number(req.body.msg);
-  // 收款同样是事务：状态判断、入账、改状态必须原子，避免并发重复收款
-  const tx = db.transaction(() => {
-    const t = db.prepare('SELECT * FROM transfers WHERE msg=?').get(msg);
-    if (!t) return { code: 404, error: 'no-transfer' };
-    if (t.to_uid !== u.uid) return { code: 403, error: 'not-receiver' };
-    if (t.status !== 'pending') return { code: 409, error: 'already', hint: '这笔转账已经收过了' };
-    db.prepare('INSERT OR IGNORE INTO wallet(uid,balance) VALUES(?,0)').run(u.uid);
-    db.prepare('UPDATE wallet SET balance=balance+? WHERE uid=?').run(t.amount, u.uid);
-    db.prepare("UPDATE transfers SET status='accepted' WHERE id=?").run(t.id);
-    const nb = '转账 ¥' + yuan(t.amount) + ' · 已收款' + (t.note ? '｜' + t.note : '');
-    db.prepare('UPDATE messages SET body=? WHERE id=?').run(nb, t.msg);
-    return { nb };
-  });
-  const r = tx();
-  if (r.error) return res.status(r.code || 400).json({ error: r.error, hint: r.hint });
+  const t = db.prepare('SELECT * FROM transfers WHERE msg=?').get(msg);
+  if (!t) return res.status(404).json({ error: 'no-transfer' });
+  if (t.status !== 'pending') return res.status(409).json({ error: 'already', hint: '这笔转账已经收过了' });
+  if (t.to_uid !== u.uid) return res.status(403).json({ error: 'not-receiver' });
+  db.prepare('INSERT OR IGNORE INTO wallet(uid,balance) VALUES(?,0)').run(u.uid);
+  db.prepare('UPDATE wallet SET balance=balance+? WHERE uid=?').run(t.amount, u.uid);
+  db.prepare("UPDATE transfers SET status='accepted' WHERE id=?").run(t.id);
+  const nb = '转账 ¥' + yuan(t.amount) + ' · 已收款' + (t.note ? '｜' + t.note : '');
+  db.prepare('UPDATE messages SET body=? WHERE id=?').run(nb, t.msg);
   wake();
   const w = db.prepare('SELECT balance FROM wallet WHERE uid=?').get(u.uid);
-  res.json({ ok: true, balance: w ? w.balance : 0, body: r.nb });
+  res.json({ ok: true, balance: w ? w.balance : 0, body: nb });
 }));
 
 /* ---------------- WebSocket /ws ---------------- */

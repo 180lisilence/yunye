@@ -162,7 +162,7 @@ public class WalletActivity extends Activity {
                 return Long.compare(((Long) a[0]).longValue(), ((Long) b[0]).longValue()) * -1;
             }
         });
-        sumView.setText(String.format(Locale.CHINA, "支出 %.2f 元  ·  收入 %.2f 元", spend, income));
+        sumView.setText(String.format(Locale.CHINA, "支出 %.2f 积分  ·  收入 %.2f 积分", spend, income));
         if (items.isEmpty()) {
             TextView empty = Ui.text(this, "本机还没有转账或红包记录", 13, Ui.TEXT_SUB);
             empty.setGravity(Gravity.CENTER);

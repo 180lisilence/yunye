@@ -472,7 +472,7 @@ public class ChatActivity extends Activity implements Store.Listener {
                 catch (Exception e) { cnt = 1; }
                 if (amt <= 0) { Toast.makeText(ChatActivity.this, "金额要大于 0", Toast.LENGTH_SHORT).show(); return; }
                 if (cnt < 1 || cnt > 50) { Toast.makeText(ChatActivity.this, "个数需在 1–50 之间", Toast.LENGTH_SHORT).show(); return; }
-                if (amt * 100 < cnt) { Toast.makeText(ChatActivity.this, "每个红包至少 0.01 元", Toast.LENGTH_SHORT).show(); return; }
+                if (amt * 100 < cnt) { Toast.makeText(ChatActivity.this, "每个红包至少 0.01 积分", Toast.LENGTH_SHORT).show(); return; }
                 final int fc = cnt;
                 new Thread(new Runnable() {
                     @Override public void run() {
