@@ -72,6 +72,8 @@ public class ChatActivity extends Activity implements Store.Listener {
     private long renderedMax = 0;
     private int pageSize = 60;
     private final List<String[]> pending = new ArrayList<String[]>();
+    /** 未拿到回执的本地乐观消息，只活在内存里，渲染时接在历史消息之后。 */
+    private final List<Store.Msg> optimistic = new ArrayList<Store.Msg>();
     private MediaPlayer player;
     private MediaRecorder recorder;
     private File recFile;
@@ -526,6 +528,7 @@ public class ChatActivity extends Activity implements Store.Listener {
             if ("call".equals(m.kind)) handleCallMessage(m);
             if (m.id > renderedMax) renderedMax = m.id;
         }
+        for (Store.Msg p : optimistic) addBubble(p);   // 待回执/失败的消息接在最后
         sv.post(new Runnable() {
             @Override public void run() { sv.fullScroll(View.FOCUS_DOWN); }
         });
@@ -836,6 +839,7 @@ public class ChatActivity extends Activity implements Store.Listener {
     }
 
     private void resend(Store.Msg m) {
+        optimistic.remove(m);
         Db.get(this).deleteMsg(m.id);
         renderHistory();
         if (m.kind == null || m.kind.equals("text")) store.send(convId, m.body);
@@ -1022,16 +1026,29 @@ public class ChatActivity extends Activity implements Store.Listener {
         boolean touched = false;
         for (Store.Msg m : msgs) {
             if (m.conv != convId) continue;
+            if (m.id < 0) {
+                // 本地乐观消息：进内存队列，状态由 1 发送中 → 2 发送失败原地更新
+                if (!containsOptimistic(m)) optimistic.add(m);
+            } else {
+                // 服务器回执/新消息：移除同内容的乐观气泡，再按库重绘
+                for (int i = optimistic.size() - 1; i >= 0; i--) {
+                    if (optimistic.get(i).preview().equals(m.preview()) && optimistic.get(i).mine) {
+                        optimistic.remove(i);
+                    }
+                }
+            }
             if ("call".equals(m.kind)) handleCallMessage(m);
             touched = true;
         }
-        // 一律以库为准重绘：本地乐观消息（发送中）被服务器回执替换后，
-        // 旧实现只做增量追加，气泡会永远停留在“发送中”。
         if (touched) {
-            pending.clear();
             renderHistory();
             store.markRead(convId);
         }
+    }
+
+    private boolean containsOptimistic(Store.Msg m) {
+        for (Store.Msg p : optimistic) if (p == m) return true;
+        return false;
     }
 
     private boolean consumePending(String body, long at) {
