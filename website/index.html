@@ -86,7 +86,7 @@ footer a:hover{color:var(--text)}
     <h1>自己的聊天，<br><span>跑在自己的服务器上</span></h1>
     <p>云烨是一款自建即时通讯客户端。消息、文件、动态全部存在自己的服务器，没有第三方托管，也没有多余的推荐。</p>
     <div class="cta">
-      <a class="btn" id="dl" href="../YunYe-2.6.4.apk">下载 Android 版</a>
+      <a class="btn" id="dl" href="../YunYe-2.8.8.apk">下载 Android 版</a>
       <a class="btn ghost" href="#features">看看功能</a>
     </div>
     <div class="meta" id="verline">正在读取版本信息…</div>
@@ -96,12 +96,13 @@ footer a:hover{color:var(--text)}
     <h2>功能</h2>
     <div class="section-sub">都做完了，不是占位</div>
     <div class="grid">
-      <div class="card"><div class="icon">💬</div><h3>消息链路</h3><p>文本、表情、图片、文件与语音；发送进度实时可见，失败可点击重发，断网与杀进程都不丢。</p></div>
-      <div class="card"><div class="icon">👥</div><h3>群聊</h3><p>建群、邀请、踢人、改群名、群公告，已读回执精确到人。</p></div>
+      <div class="card"><div class="icon">💬</div><h3>消息链路</h3><p>文本、表情、图片、文件与语音；发送进度实时可见，失败可点击重发，断网与杀进程都不丢。支持 5 分钟内撤回、引用回复、多选转发。</p></div>
+      <div class="card"><div class="icon">👥</div><h3>群聊</h3><p>建群、邀请、踢人、改群名、群公告、群文件与群相册，成员可禁言；已读回执精确到人。</p></div>
+      <div class="card"><div class="icon">🧧</div><h3>红包与零钱</h3><p>单聊群聊都能发红包，群红包拼手速；转账走站内零钱，对方点卡片收款，钱包里能看收支明细。</p></div>
       <div class="card"><div class="icon">🖼️</div><h3>动态</h3><p>一次最多九张图，自动九宫格；支持点赞与评论。</p></div>
-      <div class="card"><div class="icon">🌙</div><h3>深色模式</h3><p>整套配色独立，不是简单反色；主题色可切换。</p></div>
-      <div class="card"><div class="icon">🔐</div><h3>账号安全</h3><p>凭据用 AndroidKeyStore 加密存储，登录失效自动静默重登，多设备可踢下线。</p></div>
-      <div class="card"><div class="icon">⚙️</div><h3>运维友好</h3><p>崩溃自动上报、审核面板带鉴权；更新包带 sha256 校验，下载失败可续传。</p></div>
+      <div class="card"><div class="icon">🌙</div><h3>深色与主题</h3><p>深色模式三态：关闭 / 开启 / 跟随系统；整套配色独立不是反色，主题色可切换，还能导入外部主题包。</p></div>
+      <div class="card"><div class="icon">🔐</div><h3>账号安全</h3><p>凭据用 AndroidKeyStore 加密存储，登录失效自动静默重登，多设备可查看并踢下线。</p></div>
+      <div class="card"><div class="icon">⚙️</div><h3>运维友好</h3><p>崩溃自动上报、审核面板带鉴权；更新包带 sha256 校验，下载失败可续传；设置里可一键清理缓存。</p></div>
     </div>
   </section>
 
@@ -126,11 +127,16 @@ footer a:hover{color:var(--text)}
     <h2>更新记录</h2>
     <div class="section-sub">服务器只保留最新包，历史版本在源码仓库</div>
     <div class="changelog rowlist">
+      <div class="row"><span>2.8.8</span><span>深色模式加「跟随系统」三态；免打扰会话不再弹通知并新增多条消息摘要；会话长按可标为未读；我的抽屉加圆角、阴影与左边缘右滑手势；钱包新增收支明细；设置可清理缓存；表情扩容并记最近使用；新增首次启动引导</span></div>
+      <div class="row"><span>2.8.7</span><span>我的抽屉底部三格加分隔线与下边距，不再被系统导航栏压住</span></div>
+      <div class="row"><span>2.8.6</span><span>我的抽屉功能图标恢复语义彩色（相册黄/收藏蓝/钱包青/装扮品红/个人信息绿/扫一扫蓝/群聊紫/设备灰）</span></div>
+      <div class="row"><span>2.8.5</span><span>「我的」改为 QQ 式左侧半屏抽屉：占约 62% 屏宽，从左向右滑出，点空白收回</span></div>
+      <div class="row"><span>2.8.4</span><span>修复「我的」页全白：构建完界面漏了 setContentView；同时发版自动创建 GitHub Release</span></div>
+      <div class="row"><span>2.8.3</span><span>新增红包：聊天加号面板可发红包，红金卡片显示金额与个数，点卡片抢红包入零钱</span></div>
+      <div class="row"><span>2.8.1 / 2.8.2</span><span>内部迭代版本，无单独功能说明，安装包已归档在源码仓库 Releases</span></div>
       <div class="row"><span>2.8.0</span><span>站内零钱与转账：输入金额+备注，对方点卡片收款，余额实时结算</span></div>
       <div class="row"><span>2.6.3</span><span>图片/文件/语音上传进度条与失败重试；通话入口提示暂不可用</span></div>
-      <div class="row"><span>2.6.1</span><span>深色设置页分隔线加粗提亮</span></div>
       <div class="row"><span>2.6.0</span><span>失败消息持久化、断点续传 + sha256 校验、凭据加密、崩溃上报</span></div>
-      <div class="row"><span>2.5.9</span><span>发送态彻底修复：失败气泡保留、可重发、重启不丢</span></div>
     </div>
   </section>
 </div>
