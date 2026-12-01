@@ -47,6 +47,11 @@ import java.util.Locale;
 /** 聊天页：文本/表情/图片(多选/拍摄)/文件/语音，支持长按菜单、撤回、重发、搜索、加载更早。 */
 public class ChatActivity extends Activity implements Store.Listener {
 
+    /** 其他成员各自的已读位置（uid -> lastId），用于「已读 / 已读 N 人」。 */
+    private final java.util.Map<Long, Long> peerReads = new java.util.HashMap<Long, Long>();
+    private final java.util.Set<Long> callPrompted = new java.util.HashSet<Long>();
+    private volatile boolean readsBusy = false;
+
     private static final int REQ_IMAGES = 1001;
     private static final int REQ_FILE = 1002;
     private static final int REQ_AUDIO_PERM = 1003;
@@ -95,6 +100,14 @@ public class ChatActivity extends Activity implements Store.Listener {
         moreBtn.setTextSize(22);
         moreBtn.setTextColor(Color.WHITE);
         moreBtn.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 4), 0);
+        bar.addView(moreBtn);
+        TextView callBtn = Ui.text(this, "📞", 17, Color.WHITE);
+        callBtn.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 4), 0);
+        callBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { pickCall(); }
+        });
+        bar.removeView(moreBtn);
+        bar.addView(callBtn);
         bar.addView(moreBtn);
         root.addView(bar);
 
@@ -245,9 +258,9 @@ public class ChatActivity extends Activity implements Store.Listener {
     }
 
     private TextView panelItem(String label, View.OnClickListener l) {
-        TextView t = Ui.text(this, label, 14, 0xFF333333);
+        TextView t = Ui.text(this, label, 14, Ui.TEXT_MAIN);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(Ui.round(0xFFF2F3F5, Ui.dp(this, 10)));
+        t.setBackground(Ui.round(Ui.PAGE_BG, Ui.dp(this, 10)));
         t.setPadding(Ui.dp(this, 10), Ui.dp(this, 18), Ui.dp(this, 10), Ui.dp(this, 18));
         t.setOnClickListener(l);
         return t;
@@ -469,6 +482,7 @@ public class ChatActivity extends Activity implements Store.Listener {
     }
 
     private void renderHistory() {
+        refreshReads();
         List<Store.Msg> msgs = Db.get(this).loadMsgs(convId, pageSize);
         msgBox.removeAllViews();
         renderedMax = 0;
@@ -490,6 +504,7 @@ public class ChatActivity extends Activity implements Store.Listener {
             if (m.at - lastAt > 6 * 60 * 1000L) addTimeHeader(dayOf(m.at));
             lastAt = m.at;
             addBubble(m);
+            if ("call".equals(m.kind)) handleCallMessage(m);
             if (m.id > renderedMax) renderedMax = m.id;
         }
         sv.post(new Runnable() {
@@ -529,6 +544,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(m.mine ? Gravity.RIGHT : Gravity.LEFT);
+        if (m.mine && m.id > 0) row.setTag(Long.valueOf(m.id));
         LinearLayout.LayoutParams rp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rp.topMargin = Ui.dp(this, 8);
         row.setLayoutParams(rp);
@@ -548,6 +564,12 @@ public class ChatActivity extends Activity implements Store.Listener {
 
         if (m.mine && m.status == 1) {
             TextView st = Ui.text(this, "发送中…", 10, Ui.TEXT_HINT);
+            LinearLayout.LayoutParams p = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            p.topMargin = Ui.dp(this, 3);
+            col.addView(st, p);
+        } else if (m.mine && m.status == 0 && m.id > 0) {
+            TextView st = Ui.text(this, readLabel(m.id), 10,
+                    readCount(m.id) > 0 ? Ui.TEXT_SUB : Ui.TEXT_HINT);
             LinearLayout.LayoutParams p = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             p.topMargin = Ui.dp(this, 3);
             col.addView(st, p);
@@ -571,6 +593,117 @@ public class ChatActivity extends Activity implements Store.Listener {
         sv.post(new Runnable() {
             @Override public void run() { sv.fullScroll(View.FOCUS_DOWN); }
         });
+    }
+
+    /** 选语音还是视频（都只走信令）。 */
+    private void pickCall() {
+        String[] items = {"语音通话", "视频通话"};
+        new AlertDialog.Builder(this).setTitle("发起通话").setItems(items, new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) {
+                startCall(w == 0 ? "voice" : "video", true);
+            }
+        }).show();
+    }
+
+    private void startCall(String type, boolean outgoing) {
+        Intent i = new Intent(this, CallActivity.class);
+        i.putExtra(CallActivity.EXT_CONV, convId);
+        i.putExtra(CallActivity.EXT_NAME, name);
+        i.putExtra(CallActivity.EXT_COLOR, color);
+        i.putExtra(CallActivity.EXT_OUT, outgoing);
+        i.putExtra(CallActivity.EXT_TYPE, type);
+        startActivity(i);
+    }
+
+    /** 收到通话邀请时弹接听框。 */
+    private void handleCallMessage(Store.Msg m) {
+        if (m.mine) return;
+        String state = "";
+        String type = "voice";
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(m.body == null ? "{}" : m.body);
+            state = o.optString("state");
+            type = o.optString("call", "voice");
+        } catch (Exception ignored) { }
+        if (state.startsWith("ring") && !callPrompted.contains(Long.valueOf(m.id))) {
+            callPrompted.add(Long.valueOf(m.id));
+            final String t = type;
+            new AlertDialog.Builder(this)
+                    .setTitle((type.equals("video") ? "视频" : "语音") + "通话邀请")
+                    .setMessage(name + " 邀请你通话（当前版本仅信令，不含音视频）")
+                    .setNegativeButton("拒绝", null)
+                    .setPositiveButton("接听", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) { startCall(t, false); }
+                    }).show();
+        }
+    }
+
+    /** 拉取会话回执（节流，失败静默）。 */
+    private void refreshReads() {
+        if (readsBusy) return;
+        readsBusy = true;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    final org.json.JSONArray arr = Api.reads(ChatActivity.this, convId);
+                    final java.util.Map<Long, Long> next = new java.util.HashMap<Long, Long>();
+                    if (arr != null) {
+                        for (int i = 0; i < arr.length(); i++) {
+                            org.json.JSONObject o = arr.getJSONObject(i);
+                            next.put(o.optLong("uid"), o.optLong("lastId"));
+                        }
+                    }
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            peerReads.clear();
+                            peerReads.putAll(next);
+                            updateReadLabels();
+                        }
+                    });
+                } catch (Exception ignored) {
+                } finally {
+                    readsBusy = false;
+                }
+            }
+        }, "yunye-reads").start();
+    }
+
+    /** 有多少人已读到这条消息。 */
+    private int readCount(long mid) {
+        int n = 0;
+        for (Long v : peerReads.values()) if (v != null && v >= mid) n++;
+        return n;
+    }
+
+    private String readLabel(long mid) {
+        int n = readCount(mid);
+        if (n <= 0) return "未读";
+        return group ? (n + " 人已读") : "已读";
+    }
+
+    /** 回执变化时原地刷新，不整体重绘。 */
+    private void updateReadLabels() {
+        if (msgBox == null) return;
+        for (int i = 0; i < msgBox.getChildCount(); i++) {
+            View row = msgBox.getChildAt(i);
+            if (!(row instanceof LinearLayout)) continue;
+            LinearLayout r = (LinearLayout) row;
+            Object tag = r.getTag();
+            if (tag instanceof Long) {
+                long mid = (Long) tag;
+                // col 是倒数第二个子 View（mine 时），里面最后一个 TextView 就是回执
+                if (r.getChildCount() < 2) continue;
+                View colv = r.getChildAt(0);
+                if (!(colv instanceof LinearLayout)) continue;
+                LinearLayout col = (LinearLayout) colv;
+                View last = col.getChildCount() > 0 ? col.getChildAt(col.getChildCount() - 1) : null;
+                if (last instanceof TextView) {
+                    TextView tv = (TextView) last;
+                    tv.setText(readLabel(mid));
+                    tv.setTextColor(readCount(mid) > 0 ? Ui.TEXT_SUB : Ui.TEXT_HINT);
+                }
+            }
+        }
     }
 
     private void resend(Store.Msg m) {
@@ -627,6 +760,24 @@ public class ChatActivity extends Activity implements Store.Listener {
 
     private View buildContent(Store.Msg m) {
         String kind = m.kind == null ? "text" : m.kind;
+        if (kind.equals("call")) {
+            String label = "通话记录";
+            try {
+                org.json.JSONObject o = new org.json.JSONObject(m.body == null ? "{}" : m.body);
+                String st = o.optString("state");
+                String type = o.optString("call", "voice");
+                label = (type.equals("video") ? "视频通话" : "语音通话");
+                if (st.startsWith("end:")) {
+                    label += " · 已结束 " + st.substring(4) + "s";
+                } else if (st.startsWith("ring")) {
+                    label += " · 邀请";
+                }
+            } catch (Exception ignored) { }
+            TextView t = Ui.text(this, label, 13, Ui.TEXT_SUB);
+            t.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 9));
+            t.setBackground(Ui.round(Ui.PAGE_BG, Ui.dp(this, 8)));
+            return t;
+        }
         if (kind.equals("image")) {
             ImageView iv = new ImageView(this);
             iv.setAdjustViewBounds(true);
@@ -733,6 +884,7 @@ public class ChatActivity extends Activity implements Store.Listener {
             if (m.conv != convId) continue;
             if (m.id < 0) {
                 addBubble(m);
+                if ("call".equals(m.kind)) handleCallMessage(m);
                 appended = true;
                 continue;
             }
@@ -747,6 +899,7 @@ public class ChatActivity extends Activity implements Store.Listener {
                 continue;
             }
             addBubble(m);
+            if ("call".equals(m.kind)) handleCallMessage(m);
             appended = true;
         }
         if (appended) store.markRead(convId);

@@ -68,7 +68,14 @@ public class AddFriendActivity extends Activity {
             @Override public void onClick(View v) { search(q.getText().toString().trim()); }
         });
         setContentView(root);
-        search("");
+        String pre = getIntent().getStringExtra("q");
+        if (pre != null && pre.length() > 0) {
+            q.setText(pre);
+            q.setSelection(pre.length());
+            search(pre.trim());
+        } else {
+            search("");
+        }
     }
 
     private void search(final String kw) {

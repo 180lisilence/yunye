@@ -151,12 +151,36 @@ public class ScanActivity extends Activity implements SurfaceHolder.Callback, Ca
         }, "yunye-scan").start();
     }
 
+    /** 结果联动：是链接就打开，像云烨号就跳加好友，否则只给复制。 */
     private void onScanned(final String text) {
         release();
-        new AlertDialog.Builder(this)
+        boolean isUrl = text.startsWith("http://") || text.startsWith("https://");
+        boolean isAccount = text.matches("[A-Za-z0-9_]{2,20}") && !isUrl;
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle("扫描结果")
-                .setMessage(text)
-                .setPositiveButton("复制", new DialogInterface.OnClickListener() {
+                .setMessage(text);
+        if (isUrl) {
+            b.setNeutralButton("打开链接", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    try {
+                        startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                android.net.Uri.parse(text)));
+                    } catch (Exception e) {
+                        Toast.makeText(ScanActivity.this, "没有能打开链接的应用", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+        } else if (isAccount) {
+            b.setNeutralButton("加为好友", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    android.content.Intent i = new android.content.Intent(ScanActivity.this, AddFriendActivity.class);
+                    i.putExtra("q", text);
+                    startActivity(i);
+                    finish();
+                }
+            });
+        }
+        b.setPositiveButton("复制", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         android.content.ClipboardManager cm =
                                 (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);

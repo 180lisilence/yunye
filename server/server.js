@@ -260,6 +260,14 @@ app.post('/api/read', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
+app.get('/api/reads', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const conv = Number(req.query.conv);
+  if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
+  const rows = db.prepare('SELECT uid,last_id FROM reads WHERE conv=?').all(conv);
+  res.json({ items: rows.filter(r => r.uid !== u.uid).map(r => ({ uid: r.uid, lastId: r.last_id })) });
+}));
+
 app.get('/api/users', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const s = '%' + String(req.query.q || '').trim() + '%';

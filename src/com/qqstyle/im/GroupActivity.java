@@ -36,6 +36,7 @@ public class GroupActivity extends Activity {
     private LinearLayout body;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private int uploadKind = 1;
+    private String memberFilter = "";
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -161,12 +162,40 @@ public class GroupActivity extends Activity {
         TextView mh = Ui.text(this, "群成员（" + count + "）" + (count > 0 ? "  ·  长按成员可禁言/移出/转让" : ""), 13, Ui.TEXT_SUB);
         mh.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 6));
         body.addView(mh);
+        if (count > 8) {
+            EditText find = new EditText(this);
+            find.setHint("搜索成员昵称 / 云烨号");
+            find.setTextSize(13);
+            find.setSingleLine(true);
+            find.setTextColor(Ui.TEXT_MAIN);
+            find.setHintTextColor(Ui.TEXT_HINT);
+            find.setBackground(Ui.roundStroke(Ui.CARD_BG, Ui.dp(this, 16), Ui.DIVIDER, Ui.dp(this, 1)));
+            find.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8));
+            find.setText(memberFilter);
+            find.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void afterTextChanged(android.text.Editable e) {
+                    String v = e.toString().trim();
+                    if (!v.equals(memberFilter)) { memberFilter = v; render(); }
+                }
+            });
+            LinearLayout.LayoutParams fp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 40));
+            fp.leftMargin = Ui.dp(this, 16);
+            fp.rightMargin = Ui.dp(this, 16);
+            fp.bottomMargin = Ui.dp(this, 6);
+            body.addView(find, fp);
+        }
         if (mem != null) {
             for (int i = 0; i < mem.length(); i++) {
                 try {
                     final JSONObject m = mem.getJSONObject(i);
                     final long uid = m.optLong("id");
                     final String nm = m.optString("name");
+                    if (memberFilter.length() > 0) {
+                        String acc2 = m.optString("account");
+                        if (!nm.contains(memberFilter) && !acc2.contains(memberFilter)) continue;
+                    }
                     LinearLayout r = Widgets.row(this);
                     r.addView(new Ui.Avatar(this, nm, uid == Api.uid(this) ? 0xFF3B7BFF : 0xFF12B7F5, Ui.dp(this, 40)));
                     LinearLayout mid = new LinearLayout(this);

@@ -353,6 +353,32 @@ public class HomeActivity extends Activity implements Store.Listener {
         return t;
     }
 
+    /** 统一的页签角标：0 不显示。 */
+    private void tabBadge(TextView b, int n) {
+        if (b == null) return;
+        if (n > 0) {
+            b.setText(n > 99 ? "99+" : String.valueOf(n));
+            b.setVisibility(View.VISIBLE);
+        } else {
+            b.setVisibility(View.GONE);
+        }
+    }
+
+    /** 会话分组：-1 置顶 / 0 今天 / 1 昨天 / 2 更早。 */
+    private int dayBucket(Store.Conv c) {
+        if (c.pinned) return -1;
+        if (c.lastAt <= 0) return 2;
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        java.util.Calendar t = java.util.Calendar.getInstance();
+        t.setTimeInMillis(c.lastAt);
+        if (now.get(java.util.Calendar.YEAR) == t.get(java.util.Calendar.YEAR)) {
+            int diff = now.get(java.util.Calendar.DAY_OF_YEAR) - t.get(java.util.Calendar.DAY_OF_YEAR);
+            if (diff == 0) return 0;
+            if (diff == 1) return 1;
+        }
+        return 2;
+    }
+
     /** 支持从外部（启动页/深链）直接定位到指定页签。 */
     private void applyDeepLinkTab() {
         String tab = getIntent().getStringExtra("tab");
@@ -374,6 +400,7 @@ public class HomeActivity extends Activity implements Store.Listener {
     }
 
     private void refreshBadges() {
+        if (tabBadges.size() > 1) tabBadge(tabBadges.get(1), pendingReq);
         int total = store.totalUnread();
         TextView b = tabBadges.get(0);
         if (total > 0) {
@@ -428,8 +455,15 @@ public class HomeActivity extends Activity implements Store.Listener {
                 return Long.compare(b.lastId, a.lastId);
             }
         });
+        int lastBucket = -2;
         for (int i = 0; i < convs.size(); i++) {
             final Store.Conv c = convs.get(i);
+            int bucket = dayBucket(c);
+            if (bucket != lastBucket) {
+                lastBucket = bucket;
+                msgList.addView(Widgets.section(this, bucket == -1 ? "置顶"
+                        : bucket == 0 ? "今天" : bucket == 1 ? "昨天" : "更早"));
+            }
             String pv = (c.muted ? "🔕 " : "") + c.preview();
             View r = Widgets.convRow(this, (c.pinned ? "📌 " : "") + c.name, pv, c.time(), c.unread, c.color, c.group,
                     new View.OnClickListener() {
@@ -498,6 +532,7 @@ public class HomeActivity extends Activity implements Store.Listener {
     private TextView newFriendBadge;
     private org.json.JSONArray lastFriends;
     private String letterFilter = null;
+    private int pendingReq = 0;
 
     private View buildContactsPage() {
         ScrollView sv = new ScrollView(this);
@@ -569,10 +604,12 @@ public class HomeActivity extends Activity implements Store.Listener {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
                             renderFriends(fs);
+                            pendingReq = pending;
                             if (newFriendBadge != null) {
                                 newFriendBadge.setText(pending > 99 ? "99+" : String.valueOf(pending));
                                 newFriendBadge.setVisibility(pending > 0 ? View.VISIBLE : View.GONE);
                             }
+                            refreshBadges();
                         }
                     });
                 } catch (Exception ignored) { }
