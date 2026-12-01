@@ -7,6 +7,7 @@ import android.content.ContentValues;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.media.MediaPlayer;
 import android.media.MediaRecorder;
@@ -24,6 +25,7 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -74,6 +76,25 @@ public class ChatActivity extends Activity implements Store.Listener {
     private final List<String[]> pending = new ArrayList<String[]>();
     /** 未拿到回执的本地乐观消息，只活在内存里，渲染时接在历史消息之后。 */
     private final List<Store.Msg> optimistic = new ArrayList<Store.Msg>();
+    /** 正在上传的图片/文件：先占位显示缩略图 + 进度条，传完才真正发送。 */
+    private final List<UploadTask> uploads = new ArrayList<UploadTask>();
+
+    private static class UploadTask {
+        long id;
+        Uri uri;
+        String kind;
+        String name;
+        String body;
+        long size;
+        int dur;
+        int pct;
+        int state;          // 1 上传中，2 上传失败
+        byte[] bytes;
+        View holder;        // 整个气泡行
+        ProgressBar bar;
+        TextView label;
+        boolean busy;
+    }
     private MediaPlayer player;
     private MediaRecorder recorder;
     private File recFile;
@@ -388,30 +409,243 @@ public class ChatActivity extends Activity implements Store.Listener {
     }
 
     private void uploadUri(final Uri uri, final String kind) {
-        Toast.makeText(this, kind.equals("image") ? "正在上传图片…" : "正在上传文件…", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, kind.equals("image") ? "正在准备上传图片…" : "正在准备上传文件…", Toast.LENGTH_SHORT).show();
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    byte[] bytes = MediaUtil.readBytes(ChatActivity.this, uri);
-                    String fname = MediaUtil.displayName(ChatActivity.this, uri);
-                    JSONObject o = Api.upload(ChatActivity.this, bytes, fname, kind);
+                    final byte[] bytes = MediaUtil.readBytes(ChatActivity.this, uri);
+                    final String fname = MediaUtil.displayName(ChatActivity.this, uri);
+                    final String body = kind.equals("image") ? "[图片]" : "[文件] " + fname;
+                    queueUpload(bytes, fname, kind, body, 0);
+                } catch (Exception e) {
+                    final String msg = Api.friendly(e);
+                    ui.post(new Runnable() {
+                        @Override public void run() { Toast.makeText(ChatActivity.this, "读取文件失败：" + msg, Toast.LENGTH_SHORT).show(); }
+                    });
+                }
+            }
+        }, "yunye-prepare").start();
+    }
+
+    /** 统一入口：建占位气泡、开始上传。图片/文件/语音都走这里。 */
+    private void queueUpload(final byte[] bytes, final String name, final String kind,
+                             final String body, final int dur) {
+        final UploadTask t = new UploadTask();
+        t.id = -(System.currentTimeMillis() + 7919L);
+        t.kind = kind;
+        t.name = name;
+        t.bytes = bytes;
+        t.size = bytes.length;
+        t.pct = 0;
+        t.state = 1;
+        t.body = body;
+        t.dur = dur;
+        ui.post(new Runnable() {
+            @Override public void run() {
+                if (isFinishing()) return;
+                uploads.add(t);
+                addUploadBubble(t);
+                scrollToBottom();
+                startUpload(t);
+            }
+        });
+    }
+
+    /** 上传中/失败的气泡：缩略图或文件名 + 进度条。传完才真正发消息。 */
+    private void addUploadBubble(final UploadTask t) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.RIGHT);
+        LinearLayout.LayoutParams rp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rp.topMargin = Ui.dp(this, 8);
+        row.setLayoutParams(rp);
+
+        Ui.Avatar av = new Ui.Avatar(this, "我", 0xFF3B7BFF, Ui.dp(this, 38), false);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.RIGHT);
+
+        if (t.kind.equals("image")) {
+            ImageView iv = new ImageView(this);
+            iv.setAdjustViewBounds(true);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setBackground(Ui.round(Ui.MY_BUBBLE, Ui.dp(this, 8)));
+            iv.setMinimumWidth(Ui.dp(this, 90));
+            iv.setMinimumHeight(Ui.dp(this, 90));
+            iv.setImageAlpha(200);
+            iv.setLayoutParams(Ui.lp(Ui.dp(this, 140), Ui.dp(this, 140)));
+            final byte[] bytes = t.bytes;
+            final ImageView target = iv;
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    BitmapFactory.Options o = new BitmapFactory.Options();
+                    o.inJustDecodeBounds = true;
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+                    int sample = 1;
+                    while (o.outWidth / (sample * 2) >= 400) sample *= 2;
+                    BitmapFactory.Options o2 = new BitmapFactory.Options();
+                    o2.inSampleSize = sample;
+                    final Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o2);
+                    if (bmp == null) return;
+                    ui.post(new Runnable() {
+                        @Override public void run() { target.setImageBitmap(bmp); }
+                    });
+                }
+            }, "yunye-thumb").start();
+            col.addView(iv);
+        } else if (t.kind.equals("voice")) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 9));
+            card.setBackground(Ui.round(Ui.MY_BUBBLE, Ui.dp(this, Ui.BUBBLE_RADIUS)));
+            int dur = t.dur > 0 ? t.dur : 1;
+            card.addView(Ui.text(this, "🔊 " + dur + "″", 13, Ui.MY_BUBBLE_TEXT));
+            card.setLayoutParams(Ui.lp(Ui.dp(this, Math.min(180, 60 + dur * 12)),
+                                      ViewGroup.LayoutParams.WRAP_CONTENT));
+            col.addView(card);
+        } else {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 9));
+            card.setBackground(Ui.round(Ui.MY_BUBBLE, Ui.dp(this, Ui.BUBBLE_RADIUS)));
+            String fname = t.name == null || t.name.length() == 0 ? "文件" : t.name;
+            card.addView(Ui.text(this, "📄 " + fname, 13, Ui.MY_BUBBLE_TEXT));
+            card.addView(Ui.text(this, MediaUtil.humanSize(t.size), 11, 0xFF9AA0AA));
+            card.measure(View.MeasureSpec.makeMeasureSpec(Ui.dp(this, 244), View.MeasureSpec.AT_MOST),
+                         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            card.setLayoutParams(Ui.lp(Math.min(card.getMeasuredWidth(), Ui.dp(this, 244)),
+                                       card.getMeasuredHeight()));
+            col.addView(card);
+        }
+
+        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(100);
+        bar.setProgress(t.state == 2 ? 0 : t.pct);
+        bar.setProgressDrawable(progressDrawable());
+        bar.setVisibility(t.state == 2 ? View.GONE : View.VISIBLE);
+        LinearLayout.LayoutParams bp = Ui.lp(Ui.dp(this, 140), Ui.dp(this, 4));
+        bp.topMargin = Ui.dp(this, 5);
+        col.addView(bar, bp);
+
+        final TextView label = Ui.text(this, uploadLabel(t), 10,
+                t.state == 2 ? 0xFFE05B5B : Ui.TEXT_HINT);
+        LinearLayout.LayoutParams lp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 3);
+        if (t.state == 2) {
+            label.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { retryUpload(t); }
+            });
+        }
+        col.addView(label, lp);
+
+        row.addView(col);
+        LinearLayout.LayoutParams avp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        avp.leftMargin = Ui.dp(this, 8);
+        row.addView(av, avp);
+
+        t.holder = row;
+        t.bar = bar;
+        t.label = label;
+        msgBox.addView(row);
+    }
+
+    private android.graphics.drawable.Drawable progressDrawable() {
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(Ui.blend(Ui.CARD_BG, Ui.TEXT_MAIN, 0.10f));
+        bg.setCornerRadius(Ui.dp(this, 2));
+        android.graphics.drawable.ClipDrawable clip = new android.graphics.drawable.ClipDrawable(
+                new android.graphics.drawable.ColorDrawable(Ui.BLUE),
+                Gravity.LEFT, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        android.graphics.drawable.LayerDrawable ld = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{bg, clip});
+        ld.setId(0, android.R.id.background);
+        ld.setId(1, android.R.id.progress);
+        return ld;
+    }
+
+    private String uploadLabel(UploadTask t) {
+        if (t.state == 2) return "⚠ 上传失败，点击重试";
+        return t.pct >= 100 ? "上传完成，正在发送…" : "上传中 " + t.pct + "%";
+    }
+
+    private void startUpload(final UploadTask t) {
+        if (t.busy) return;
+        t.busy = true;
+        final byte[] bytes = t.bytes;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    JSONObject o = Api.upload(ChatActivity.this, bytes, t.name, t.kind,
+                            new Api.Progress() {
+                                @Override public void on(final int pct) {
+                                    if (pct < t.pct) return;
+                                    ui.post(new Runnable() {
+                                        @Override public void run() {
+                                            t.pct = pct;
+                                            if (t.bar != null) t.bar.setProgress(pct);
+                                            if (t.label != null) t.label.setText(uploadLabel(t));
+                                        }
+                                    });
+                                }
+                            });
                     final String url = o.optString("url");
                     final long size = o.optLong("size", bytes.length);
-                    final String body = kind.equals("image") ? "[图片]" : "[文件] " + fname;
                     ui.post(new Runnable() {
-                        @Override public void run() {
-                            pending.add(new String[]{body, String.valueOf(System.currentTimeMillis())});
-                            store.sendMedia(convId, kind, body, url, fname, size, 0);
-                        }
+                        @Override public void run() { finishUpload(t, url, size); }
                     });
                 } catch (Exception e) {
                     final String msg = Api.friendly(e);
                     ui.post(new Runnable() {
-                        @Override public void run() { Toast.makeText(ChatActivity.this, "上传失败：" + msg, Toast.LENGTH_SHORT).show(); }
+                        @Override public void run() { failUpload(t, msg); }
                     });
                 }
             }
         }, "yunye-upload").start();
+    }
+
+    private void finishUpload(UploadTask t, String url, long size) {
+        if (isFinishing()) return;
+        t.busy = false;
+        uploads.remove(t);
+        if (t.holder != null) msgBox.removeView(t.holder);
+        t.holder = null;
+        pending.add(new String[]{t.body, String.valueOf(System.currentTimeMillis())});
+        store.sendMedia(convId, t.kind, t.body, url, t.name, size, t.dur);
+    }
+
+    private void failUpload(UploadTask t, String msg) {
+        t.busy = false;
+        t.state = 2;
+        if (t.bar != null) t.bar.setVisibility(View.GONE);
+        if (t.label != null) {
+            t.label.setText(uploadLabel(t));
+            t.label.setTextColor(0xFFE05B5B);
+            t.label.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { retryUpload(t); }
+            });
+        }
+        Toast.makeText(this, "上传失败：" + msg, Toast.LENGTH_SHORT).show();
+    }
+
+    private void retryUpload(UploadTask t) {
+        if (t.busy) return;
+        t.state = 1;
+        t.pct = 0;
+        if (t.bar != null) { t.bar.setVisibility(View.VISIBLE); t.bar.setProgress(0); }
+        if (t.label != null) {
+            t.label.setText(uploadLabel(t));
+            t.label.setTextColor(Ui.TEXT_HINT);
+            t.label.setOnClickListener(null);
+        }
+        startUpload(t);
+    }
+
+    private void scrollToBottom() {
+        sv.post(new Runnable() {
+            @Override public void run() { sv.fullScroll(View.FOCUS_DOWN); }
+        });
     }
 
     private void toggleRecord() {
@@ -472,16 +706,7 @@ public class ChatActivity extends Activity implements Store.Listener {
             @Override public void run() {
                 try {
                     byte[] bytes = readAll(f);
-                    JSONObject o = Api.upload(ChatActivity.this, bytes, f.getName(), "voice");
-                    final String url = o.optString("url");
-                    final long size = o.optLong("size", bytes.length);
-                    final String body = "[语音] " + dur + "″";
-                    ui.post(new Runnable() {
-                        @Override public void run() {
-                            pending.add(new String[]{body, String.valueOf(System.currentTimeMillis())});
-                            store.sendMedia(convId, "voice", body, url, f.getName(), size, dur);
-                        }
-                    });
+                    queueUpload(bytes, f.getName(), "voice", "[语音] " + dur + "″", dur);
                 } catch (Exception e) {
                     final String msg = Api.friendly(e);
                     ui.post(new Runnable() {
@@ -524,6 +749,8 @@ public class ChatActivity extends Activity implements Store.Listener {
         }
         if (msgs.isEmpty()) {
             addTimeHeader("会话已建立，发条消息试试");
+            renderPendingBubbles();
+            scrollToBottom();
             return;
         }
         long lastAt = msgs.get(0).at;
@@ -534,10 +761,21 @@ public class ChatActivity extends Activity implements Store.Listener {
             if ("call".equals(m.kind)) handleCallMessage(m);
             if (m.id > renderedMax) renderedMax = m.id;
         }
-        for (Store.Msg p : optimistic) addBubble(p);   // 待回执/失败的消息接在最后
+        renderPendingBubbles();
         sv.post(new Runnable() {
             @Override public void run() { sv.fullScroll(View.FOCUS_DOWN); }
         });
+    }
+
+    /** 待回执/失败消息 + 上传中的占位气泡，接在历史消息之后。 */
+    private void renderPendingBubbles() {
+        for (Store.Msg p : optimistic) addBubble(p);
+        for (UploadTask t : uploads) {                 // 上传中的占位气泡，重绘后按当前进度重建
+            t.holder = null;
+            t.bar = null;
+            t.label = null;
+            addUploadBubble(t);
+        }
     }
 
     private boolean sameDay(long a, long b) {
@@ -666,7 +904,17 @@ public class ChatActivity extends Activity implements Store.Listener {
 
     /** 选语音还是视频（都只走信令）。 */
     private void pickCall() {
-        String[] items = {"语音通话", "视频通话"};
+        // 媒体通道还没接 WebRTC，两边只会响铃听不到声音，先明确告知，不假装能用
+        Ui.dialog(this).setTitle("通话暂不可用")
+                .setMessage("音视频通道还在开发中，现在发起通话双方只会响铃、听不到声音。\n要现在邀请对方试一下响铃吗？")
+                .setNegativeButton("知道了", null)
+                .setPositiveButton("仍然试一下", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { pickCallType(); }
+                }).show();
+    }
+
+    private void pickCallType() {
+        String[] items = {"语音通话（仅响铃）", "视频通话（仅响铃）"};
         Ui.dialog(this).setTitle("发起通话").setItems(items, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int w) {
                 startCall(w == 0 ? "voice" : "video", true);
@@ -992,6 +1240,11 @@ public class ChatActivity extends Activity implements Store.Listener {
             box.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { download(m); }
             });
+            // 父容器宽度约束不稳定，手动量一次，避免被挤成竖条
+            box.measure(View.MeasureSpec.makeMeasureSpec(Ui.dp(this, 244), View.MeasureSpec.AT_MOST),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            box.setLayoutParams(Ui.lp(Math.min(box.getMeasuredWidth(), Ui.dp(this, 244)),
+                                      box.getMeasuredHeight()));
             return box;
         }
         TextView body = Ui.text(this, m.body, 15, m.mine ? Ui.MY_BUBBLE_TEXT : Ui.OTHER_BUBBLE_TEXT);
