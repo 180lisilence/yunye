@@ -89,23 +89,26 @@ public final class Widgets {
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setBackground(ripple(c, Ui.CARD_BG));
-        r.setPadding(Ui.dp(c, 14), Ui.dp(c, 9), Ui.dp(c, 14), Ui.dp(c, 9));
+        r.setPadding(Ui.dp(c, 14), Ui.dp(c, 8), Ui.dp(c, 14), Ui.dp(c, 8));
         r.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, Ui.CONV_ROW_H)));
-        r.addView(new Ui.Avatar(c, name, color, Ui.dp(c, 46), group));
+        String avatarName = name == null ? "" : name;
+        if (avatarName.startsWith("📌 ")) avatarName = avatarName.substring(3);
+        if (avatarName.startsWith("🔕 ")) avatarName = avatarName.substring(3);
+        r.addView(new Ui.Avatar(c, group ? "群" : avatarName, color, Ui.dp(c, 44), group));
 
         LinearLayout mid = new LinearLayout(c);
         mid.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams mp = Ui.lpw(1);
         mp.leftMargin = Ui.dp(c, 12);
-        TextView n = Ui.text(c, name, 16, Ui.TEXT_MAIN);
+        TextView n = Ui.text(c, name, 15.5f, Ui.TEXT_MAIN);
         n.setSingleLine(true);
         n.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        TextView p = Ui.text(c, preview, 13, Ui.TEXT_SUB);
+        TextView p = Ui.text(c, preview, 12.5f, Ui.TEXT_SUB);
         p.setSingleLine(true);
         p.setEllipsize(android.text.TextUtils.TruncateAt.END);
         mid.addView(n);
         LinearLayout.LayoutParams pp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        pp.topMargin = Ui.dp(c, 4);
+        pp.topMargin = Ui.dp(c, 3);
         mid.addView(p, pp);
         r.addView(mid, mp);
 

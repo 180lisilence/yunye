@@ -39,7 +39,7 @@ public final class Ui {
 
     public static float FONT_SCALE = 1f;
     public static int TITLE_H = 50;
-    public static int CONV_ROW_H = 62;
+    public static int CONV_ROW_H = 68;
     public static int SETTING_ROW_H = 56;
     public static int BUBBLE_RADIUS = 8;
     public static boolean AVATAR_ALL_SQUARE = false;
@@ -231,11 +231,11 @@ public final class Ui {
             } else {
                 canvas.drawCircle(w / 2f, h / 2f, Math.min(w, h) / 2f, p);
             }
-            String s = name.length() > 2 ? name.substring(name.length() - 2) : name;
-            if (s.length() == 0) s = "?";
-            p.setColor(blend(color, 0xFF000000, 0.30f));
+            String s = name.length() == 0 ? "?" : name.substring(0, 1);
+            p.setColor(blend(color, 0xFF000000, 0.32f));
             p.setTextAlign(Paint.Align.CENTER);
-            p.setTextSize(Math.min(w, h) * 0.42f);
+            p.setFakeBoldText(true);
+            p.setTextSize(Math.min(w, h) * 0.40f);
             float cy = h / 2f - (p.descent() + p.ascent()) / 2f;
             canvas.drawText(s, w / 2f, cy, p);
         }

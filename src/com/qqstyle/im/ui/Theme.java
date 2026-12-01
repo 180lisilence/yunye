@@ -33,7 +33,7 @@ public class Theme {
     public int unread = 0xFFF25D5D;
     // 尺寸开关
     public int titleH = 50;
-    public int convRowH = 62;
+    public int convRowH = 68;
     public int settingRowH = 56;
     public int bubbleRadius = 8;
     public boolean avatarSquare = false;
