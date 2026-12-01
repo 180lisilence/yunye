@@ -235,7 +235,7 @@ public final class Ui {
             p.setColor(blend(color, 0xFF000000, 0.32f));
             p.setTextAlign(Paint.Align.CENTER);
             p.setFakeBoldText(true);
-            p.setTextSize(Math.min(w, h) * 0.40f);
+            p.setTextSize(Math.min(w, h) * 0.34f);
             float cy = h / 2f - (p.descent() + p.ascent()) / 2f;
             canvas.drawText(s, w / 2f, cy, p);
         }

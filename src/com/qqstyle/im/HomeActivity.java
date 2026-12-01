@@ -65,7 +65,7 @@ public class HomeActivity extends Activity implements Store.Listener {
         bar.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 14), 0);
         bar.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
 
-        Ui.Avatar me = new Ui.Avatar(this, "我", 0xFF3B7BFF, Ui.dp(this, 32));
+        Ui.Avatar me = new Ui.Avatar(this, "我", 0xFF3B7BFF, Ui.dp(this, 34));
         bar.addView(me);
         me.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { toggleDrawer(); }
