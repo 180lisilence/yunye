@@ -375,15 +375,114 @@ public class ChatActivity extends Activity implements Store.Listener {
         row.addView(panelItem("语音", new View.OnClickListener() {
             @Override public void onClick(View v) { panel.setVisibility(View.GONE); toggleRecord(); }
         }), lp);
+
+        // 第二行：红包常驻（单聊/群聊都可发），单聊再给转账，群聊给 @提醒
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams p2 = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p2.topMargin = Ui.dp(this, 6);
+        panel.addView(row2, p2);
+        row2.addView(panelItem("红包", new View.OnClickListener() {
+            @Override public void onClick(View v) { panel.setVisibility(View.GONE); showRedPacketDialog(); }
+        }), lp);
         if (group) {
-            row.addView(panelItem("@提醒", new View.OnClickListener() {
+            row2.addView(panelItem("@提醒", new View.OnClickListener() {
                 @Override public void onClick(View v) { panel.setVisibility(View.GONE); pickMention(); }
             }), lp);
         } else {
-            row.addView(panelItem("转账", new View.OnClickListener() {
+            row2.addView(panelItem("转账", new View.OnClickListener() {
                 @Override public void onClick(View v) { panel.setVisibility(View.GONE); showTransferDialog(); }
             }), lp);
         }
+    }
+
+    /** 发红包：金额 + 个数 + 备注，走服务端站内零钱，群/单聊都可用。 */
+    private void showRedPacketDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
+        final EditText amount = new EditText(this);
+        amount.setHint("总金额（元）");
+        amount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        amount.setTextSize(15);
+        final EditText count = new EditText(this);
+        count.setHint("红包个数（默认 1）");
+        count.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        count.setTextSize(15);
+        final EditText note = new EditText(this);
+        note.setHint("祝福语（可选）");
+        note.setTextSize(15);
+        box.addView(amount);
+        box.addView(count);
+        box.addView(note);
+
+        final Runnable doSend = new Runnable() {
+            @Override public void run() {
+                double amt;
+                int cnt;
+                try { amt = Double.parseDouble(amount.getText().toString().trim()); }
+                catch (Exception e) { Toast.makeText(ChatActivity.this, "金额格式不对", Toast.LENGTH_SHORT).show(); return; }
+                try { cnt = Integer.parseInt(count.getText().toString().trim()); }
+                catch (Exception e) { cnt = 1; }
+                if (amt <= 0) { Toast.makeText(ChatActivity.this, "金额要大于 0", Toast.LENGTH_SHORT).show(); return; }
+                if (cnt < 1 || cnt > 50) { Toast.makeText(ChatActivity.this, "个数需在 1–50 之间", Toast.LENGTH_SHORT).show(); return; }
+                if (amt * 100 < cnt) { Toast.makeText(ChatActivity.this, "每个红包至少 0.01 元", Toast.LENGTH_SHORT).show(); return; }
+                final int fc = cnt;
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            Api.redPacket(ChatActivity.this, convId, amt, fc, note.getText().toString().trim());
+                            runOnUiThread(new Runnable() {
+                                @Override public void run() {
+                                    store.syncNow();
+                                    renderHistory();
+                                    Toast.makeText(ChatActivity.this, "红包已发出", Toast.LENGTH_SHORT).show();
+                                }
+                            });
+                        } catch (Exception e) {
+                            final String msg = Api.friendly(e);
+                            runOnUiThread(new Runnable() {
+                                @Override public void run() { Toast.makeText(ChatActivity.this, msg, Toast.LENGTH_LONG).show(); }
+                            });
+                        }
+                    }
+                }, "yunye-redpacket").start();
+            }
+        };
+
+        Ui.dialog(this).setTitle("发红包").setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("塞进红包", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { doSend.run(); }
+                }).show();
+    }
+
+    /** 抢红包：点卡片调 /wallet/grab，抢到弹金额。 */
+    private void grabRedPacket(final Store.Msg m) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    org.json.JSONObject r = Api.grabRedPacket(ChatActivity.this, m.id);
+                    final String amt = r.optString("amountText", "0.00");
+                    final String nb = r.optString("body", m.body);
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            m.body = nb;
+                            store.syncNow();
+                            renderHistory();
+                            Ui.dialog(ChatActivity.this).setTitle("抢到啦")
+                                    .setMessage("¥" + amt + " 已存入零钱")
+                                    .setPositiveButton("知道了", null).show();
+                        }
+                    });
+                } catch (Exception e) {
+                    final String msg = Api.friendly(e);
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() { Toast.makeText(ChatActivity.this, msg, Toast.LENGTH_LONG).show(); }
+                    });
+                }
+            }
+        }, "yunye-grab").start();
     }
 
     /** 转账：输入金额 + 备注，走服务端站内零钱，对方点卡片收款。 */
@@ -1541,8 +1640,74 @@ public class ChatActivity extends Activity implements Store.Listener {
         return card;
     }
 
+    /** 红包卡片：红金配色，左「开」圆钮 + 金额/个数/状态，未抢完时点卡片抢。 */
+    private View buildRedPacketCard(final Store.Msg m) {
+        String body = m.body == null ? "红包" : m.body;
+        boolean done = body.contains("已抢完");
+        String amt = "¥0.00", cnt = "", note = "";
+        try {
+            int i = body.indexOf('¥');
+            if (i >= 0) {
+                int end = i + 1;
+                while (end < body.length() && (Character.isDigit(body.charAt(end)) || body.charAt(end) == '.')) end++;
+                amt = "¥" + body.substring(i + 1, end).trim();
+            }
+            int gi = body.indexOf("个", body.indexOf('·') + 1);
+            if (gi >= 0) {
+                int st = gi;
+                while (st > 0 && (Character.isDigit(body.charAt(st - 1)) || body.charAt(st - 1) == ' ')) st--;
+                cnt = body.substring(st, gi + 1).trim();
+            }
+            int bar = body.indexOf('｜');
+            if (bar >= 0) note = body.substring(bar + 1).trim();
+        } catch (Exception ignored) { }
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+        card.setBackground(Ui.round(done ? 0xFFE8A08E : 0xFFE4453B, Ui.dp(this, 10)));
+        card.setMinimumWidth(Ui.dp(this, 190));
+
+        TextView btn = Ui.boldText(this, done ? "完" : "開", 15, done ? 0xFFB57A62 : 0xFFE4453B);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackground(Ui.round(done ? 0xFFF6D9CF : 0xFFFFE0B2, Ui.dp(this, 18)));
+        LinearLayout.LayoutParams bp = Ui.lp(Ui.dp(this, 40), Ui.dp(this, 40));
+        bp.rightMargin = Ui.dp(this, 12);
+        card.addView(btn, bp);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        card.addView(col);
+
+        TextView a = Ui.boldText(this, amt, 18, done ? 0xFFFFF0EA : 0xFFFFF3D6);
+        col.addView(a);
+        String sub = cnt.length() > 0 ? cnt + " · " + (done ? "已抢完" : "手慢无") : (done ? "已抢完" : "手慢无");
+        TextView s = Ui.text(this, sub, 12, done ? 0xFFFFD9CC : 0xFFFFDCA8);
+        LinearLayout.LayoutParams sp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sp.topMargin = Ui.dp(this, 3);
+        col.addView(s, sp);
+        if (note.length() > 0) {
+            TextView n = Ui.text(this, note, 11, done ? 0xFFFFD9CC : 0xFFFFDCA8);
+            LinearLayout.LayoutParams np = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            np.topMargin = Ui.dp(this, 2);
+            col.addView(n, np);
+        }
+
+        if (!done && m.id > 0) {
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { grabRedPacket(m); }
+            });
+        }
+        fixBubbleSize(card);
+        return card;
+    }
+
     private View buildContent(Store.Msg m) {
         String kind = m.kind == null ? "text" : m.kind;
+        if (kind.equals("redpacket")) {
+            return buildRedPacketCard(m);
+        }
         if (kind.equals("pat")) {
             String t = m.body == null ? "" : m.body;
             if (t.length() > 64) t = t.substring(0, 64) + "…";
