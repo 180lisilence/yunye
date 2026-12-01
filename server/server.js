@@ -728,6 +728,33 @@ app.post('/api/sessions/kick', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
+/* ---------------- 崩溃上报（写入需登录 token，读取需管理员 Key） ---------------- */
+db.exec(`CREATE TABLE IF NOT EXISTS crashes(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER NOT NULL, file TEXT, text TEXT NOT NULL, at INTEGER NOT NULL);`);
+
+function crashKey() {
+  const f = path.join(DATA_DIR, '.crashkey');
+  try { return fs.readFileSync(f, 'utf8').trim(); } catch (e) {}
+  const k = crypto.randomBytes(24).toString('hex');
+  fs.writeFileSync(f, k, { mode: 0o600 });
+  return k;
+}
+
+app.post('/api/crash', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const text = String(req.body.text || '').slice(0, 8000);
+  if (!text) return res.status(400).json({ error: 'empty' });
+  db.prepare('INSERT INTO crashes(uid,file,text,at) VALUES(?,?,?,?)')
+    .run(u.uid, String(req.body.file || ''), text, Date.now());
+  res.json({ ok: true });
+}));
+
+app.get('/api/crash/list', wrap((req, res) => {
+  if (String(req.get('x-crash-key') || '') !== crashKey()) return res.status(403).json({ error: 'forbidden' });
+  const rows = db.prepare('SELECT id,uid,file,text,at FROM crashes ORDER BY id DESC LIMIT 100').all();
+  res.json({ crashes: rows });
+}));
+
 app.use((err, req, res, next) => { console.error(err); res.status(500).json({ error: 'server' }); });
 
 /* ---------------- 长轮询广播 ---------------- */

@@ -48,6 +48,8 @@ public final class Updater {
         public String apkUrl = "";
         public File apk;
         public String baseUrl = "";
+        public int rollout = 100;      // 灰度比例（0-100），按 uid 取模命中
+        public String sha256 = "";     // 期望校验值，空表示不校验
     }
 
     // ---------------- 本地状态 ----------------
@@ -98,8 +100,11 @@ public final class Updater {
         return null;
     }
 
-    /** 在线通道：逐个 URL 拉 version.json，连不上返回 null。 */
-    public static Info remote() {
+    /** 兼容旧调用：不做灰度过滤。 */
+    public static Info remote() { return remote(null); }
+
+    /** 在线通道：逐个 URL 拉 version.json，连不上或未命中灰度返回 null。 */
+    public static Info remote(Context c) {
         for (String ch : CHANNEL) {
             HttpURLConnection conn = null;
             try {
@@ -115,16 +120,33 @@ public final class Updater {
                 i.code = o.optInt("versionCode", 0);
                 i.name = o.optString("versionName", "0");
                 i.note = o.optString("note", "");
+                i.rollout = o.optInt("rollout", 100);
+                i.sha256 = o.optString("sha256", "");
                 String apk = o.optString("apk", "");
                 i.baseUrl = ch.substring(0, ch.lastIndexOf('/') + 1);
                 i.apkUrl = apk.startsWith("http") ? apk : (apk.length() == 0 ? "" : i.baseUrl + apk);
-                if (i.code > 0 && i.apkUrl.length() > 0) return i;
+                if (i.code > 0 && i.apkUrl.length() > 0) {
+                    if (!bucketHit(c, i.rollout)) continue;   // 灰度未命中：这一版对当前设备不可见
+                    return i;
+                }
             } catch (Exception ignored) {
             } finally {
                 if (conn != null) conn.disconnect();
             }
         }
         return null;
+    }
+
+    /** 按 uid 哈希分桶：rollout>=100 全量，<=0 仅灰度外可见；bucket 用 uid 取模保证同机稳定。 */
+    private static boolean bucketHit(Context c, int rollout) {
+        if (rollout >= 100) return true;
+        if (rollout <= 0) return false;
+        if (c == null) return true;
+        long uid = com.qqstyle.im.data.Api.uid(c);
+        if (uid <= 0) return true;                       // 未登录不做灰度限制
+        long bucket = (uid * 2654435761L) % 100L;
+        if (bucket < 0) bucket += 100L;
+        return bucket < rollout;
     }
 
     // ---------------- 检查 ----------------
@@ -134,7 +156,7 @@ public final class Updater {
         if (manual) Toast.makeText(act, "正在检查更新…", Toast.LENGTH_SHORT).show();
         new Thread(new Runnable() {
             @Override public void run() {
-                final Info remote = remote();
+                final Info remote = remote(act);
                 final Info local = local(act);
                 final int cur = currentCode(act);
 
@@ -191,35 +213,61 @@ public final class Updater {
                 File dir = new File(act.getCacheDir(), "apk");
                 if (!dir.exists()) dir.mkdirs();
                 final File dst = new File(dir, ApkProvider.APK_NAME);
+                final File part = new File(dir, ApkProvider.APK_NAME + ".part");
                 String err = null;
                 try {
-                    HttpURLConnection conn = (HttpURLConnection) new URL(info.apkUrl).openConnection();
-                    conn.setConnectTimeout(8000);
-                    conn.setReadTimeout(15000);
-                    conn.setRequestProperty("Cache-Control", "no-cache");
-                    if (conn.getResponseCode() != 200) throw new Exception("HTTP " + conn.getResponseCode());
-                    final int total = conn.getContentLength();
-                    InputStream in = conn.getInputStream();
-                    OutputStream out = new FileOutputStream(dst);
-                    byte[] buf = new byte[8192];
-                    int n, sum = 0, last = -1;
-                    while ((n = in.read(buf)) > 0) {
-                        out.write(buf, 0, n);
-                        sum += n;
-                        if (total > 0) {
-                            final int p = (int) (sum * 100L / total);
-                            if (p != last) {
-                                last = p;
-                                new Handler(Looper.getMainLooper()).post(new Runnable() {
-                                    @Override public void run() { pd.setProgress(p); }
-                                });
+                    // 断点续传：已有 .part 就从其长度处 Range 续传，最多重试 3 次
+                    int total = -1;
+                    Exception last = null;
+                    for (int attempt = 0; attempt < 3; attempt++) {
+                        long have = part.exists() ? part.length() : 0L;
+                        HttpURLConnection conn = (HttpURLConnection) new URL(info.apkUrl).openConnection();
+                        conn.setConnectTimeout(8000);
+                        conn.setReadTimeout(15000);
+                        conn.setRequestProperty("Cache-Control", "no-cache");
+                        if (have > 0) conn.setRequestProperty("Range", "bytes=" + have + "-");
+                        int code = conn.getResponseCode();
+                        if (code != 200 && code != 206) throw new Exception("HTTP " + code);
+                        if (code == 200) { have = 0L; if (part.exists()) part.delete(); }
+                        long len = conn.getContentLengthLong();
+                        if (code == 206 && len > 0) total = (int) (have + len);
+                        else if (code == 200 && len > 0) total = (int) len;
+                        InputStream in = conn.getInputStream();
+                        OutputStream out = new FileOutputStream(part, true);
+                        byte[] buf = new byte[8192];
+                        int n, last_pct = -1;
+                        long sum = have;
+                        try {
+                            while ((n = in.read(buf)) > 0) {
+                                out.write(buf, 0, n);
+                                sum += n;
+                                if (total > 0) {
+                                    final int p = (int) (sum * 100L / total);
+                                    if (p != last_pct) {
+                                        last_pct = p;
+                                        new Handler(Looper.getMainLooper()).post(new Runnable() {
+                                            @Override public void run() { pd.setProgress(p); }
+                                        });
+                                    }
+                                }
                             }
+                        } finally {
+                            try { in.close(); } catch (Exception ignored) {}
+                            try { out.flush(); out.close(); } catch (Exception ignored) {}
                         }
+                        conn.disconnect();
+                        if (total <= 0 || part.length() >= total) { last = null; break; }
+                        last = new Exception("连接中断，重试中");
+                        new Handler(Looper.getMainLooper()).post(new Runnable() {
+                            @Override public void run() { pd.setMessage("网络中断，正在续传…"); }
+                        });
                     }
-                    in.close();
-                    out.close();
-                    conn.disconnect();
-                    if (dst.length() < 1024) throw new Exception("下载内容为空");
+                    if (last != null) throw last;
+                    if (part.length() < 1024) throw new Exception("下载内容为空");
+                    if (dst.exists()) dst.delete();
+                    part.renameTo(dst);
+                    if (info.sha256.length() > 0 && !info.sha256.equalsIgnoreCase(sha256(dst)))
+                        throw new Exception("校验失败：文件可能被篡改");
                 } catch (Exception e) {
                     err = e.getMessage();
                 }
@@ -237,6 +285,24 @@ public final class Updater {
                 });
             }
         }).start();
+    }
+
+    /** 计算文件 sha256（小写十六进制），出错返回空串。 */
+    private static String sha256(File f) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            FileInputStream in = new FileInputStream(f);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+            in.close();
+            byte[] d = md.digest();
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     // ---------------- 安装 ----------------

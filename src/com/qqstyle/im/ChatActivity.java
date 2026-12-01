@@ -504,6 +504,12 @@ public class ChatActivity extends Activity implements Store.Listener {
 
     private void renderHistory() {
         refreshReads();
+        // 从库里补回待发/失败消息（首次进入、杀进程重启后仍能重发）
+        for (Store.Msg p : Db.get(this).loadPending(convId)) {
+            boolean has = false;
+            for (Store.Msg q : optimistic) if (q.id == p.id) { has = true; break; }
+            if (!has) optimistic.add(p);
+        }
         List<Store.Msg> msgs = Db.get(this).loadMsgs(convId, pageSize);
         msgBox.removeAllViews();
         renderedMax = 0;
@@ -840,6 +846,7 @@ public class ChatActivity extends Activity implements Store.Listener {
 
     private void resend(Store.Msg m) {
         optimistic.remove(m);
+        Db.get(this).deletePending(m.id);
         Db.get(this).deleteMsg(m.id);
         renderHistory();
         if (m.kind == null || m.kind.equals("text")) store.send(convId, m.body);
@@ -1032,7 +1039,9 @@ public class ChatActivity extends Activity implements Store.Listener {
             } else {
                 // 服务器回执/新消息：移除同内容的乐观气泡，再按库重绘
                 for (int i = optimistic.size() - 1; i >= 0; i--) {
-                    if (optimistic.get(i).preview().equals(m.preview()) && optimistic.get(i).mine) {
+                    Store.Msg p = optimistic.get(i);
+                    if (p.mine && p.preview().equals(m.preview())) {
+                        Db.get(this).deletePending(p.id);
                         optimistic.remove(i);
                     }
                 }

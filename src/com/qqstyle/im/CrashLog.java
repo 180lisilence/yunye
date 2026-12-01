@@ -30,6 +30,18 @@ public final class CrashLog {
                         c = c.getCause();
                     }
                     w.close();
+                    final String text = "thread=" + t.getName() + "\n" + e.toString() + "\n"
+                            + (e.getStackTrace().length > 0 ? e.getStackTrace()[0].toString() : "");
+                    final Context ctx = app;
+                    new Thread(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                if (com.qqstyle.im.data.Api.loggedIn(ctx)) {
+                                    com.qqstyle.im.data.Api.reportCrash(ctx, name, text);
+                                }
+                            } catch (Throwable ignored) { }
+                        }
+                    }).start();
                 } catch (Throwable ignored) { }
                 if (prev != null) prev.uncaughtException(t, e);
             }
