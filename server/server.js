@@ -155,6 +155,7 @@ app.post('/api/register', wrap((req, res) => {
   const colors = [-12815617, -8631041, -35789, -1082740, -6717517, -15331981];
   const color = colors[Math.abs(account.split('').reduce((a, c) => a + c.charCodeAt(0), 0)) % colors.length];
   const uid = q.insUser.run(account, hash(password), nickname, color, now()).lastInsertRowid;
+  db.prepare('INSERT OR IGNORE INTO wallet(uid,balance) VALUES(?,100000)').run(uid);
   const t = token(); q.insSess.run(t, uid, now());
   res.json({ token: t, user: { id: Number(uid), account, nickname, color } });
 }));
@@ -741,6 +742,10 @@ app.post('/api/sessions/kick', wrap((req, res) => {
 }));
 
 /* ---------------- 崩溃上报（写入需登录 token，读取需管理员 Key） ---------------- */
+db.exec(`CREATE TABLE IF NOT EXISTS wallet(uid INTEGER PRIMARY KEY, balance INTEGER NOT NULL DEFAULT 0);`);
+db.exec(`CREATE TABLE IF NOT EXISTS transfers(id INTEGER PRIMARY KEY AUTOINCREMENT, msg INTEGER, conv INTEGER,
+  from_uid INTEGER, to_uid INTEGER, amount INTEGER, note TEXT, status TEXT NOT NULL DEFAULT 'pending', at INTEGER);`);
+db.exec(`INSERT OR IGNORE INTO wallet(uid,balance) SELECT id, 100000 FROM users;`);
 db.exec(`CREATE TABLE IF NOT EXISTS crashes(
   id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER NOT NULL, file TEXT, text TEXT NOT NULL, at INTEGER NOT NULL);`);
 
@@ -798,6 +803,60 @@ function wake() {
 }
 
 const server = app.listen(PORT, '127.0.0.1', () => console.log('[yunye-api] listening 127.0.0.1:' + PORT));
+
+/* ---------------- 站内钱包：转账 / 收款 ---------------- */
+const cents = (v) => Math.round(Number(v) * 100);
+const yuan = (c) => (c / 100).toFixed(2);
+
+app.get('/api/wallet', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const w = db.prepare('SELECT balance FROM wallet WHERE uid=?').get(u.uid);
+  res.json({ balance: w ? w.balance : 0, balanceText: yuan(w ? w.balance : 0) });
+}));
+
+app.post('/api/wallet/transfer', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const conv = Number(req.body.conv);
+  const amount = cents(req.body.amount);
+  const note = String(req.body.note || '').slice(0, 60);
+  if (!amount || amount < 1) return res.status(400).json({ error: 'bad-amount', hint: '金额至少 0.01 元' });
+  if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
+  const c = q.conv.get(conv);
+  if (!c) return res.status(404).json({ error: 'no-conv' });
+  const mem = q.members.all(conv).filter(m => m.id !== u.uid);
+  if (mem.length !== 1) return res.status(400).json({ error: 'need-single-target', hint: '暂时只支持一对一转账' });
+  const to = mem[0].id;
+  const w = db.prepare('SELECT balance FROM wallet WHERE uid=?').get(u.uid);
+  const bal = w ? w.balance : 0;
+  if (bal < amount) return res.status(400).json({ error: 'insufficient', hint: '零钱余额不足，当前 ' + yuan(bal) + ' 元' });
+  db.prepare('UPDATE wallet SET balance=balance-? WHERE uid=?').run(amount, u.uid);
+  const body = '转账 ¥' + yuan(amount) + ' · 待收款' + (note ? '｜' + note : '');
+  const id = db.prepare(`INSERT INTO messages(conv,sender,kind,body,client_id,created_at,media_url,media_name,media_size,media_dur)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`).run(conv, u.uid, 'transfer', body, null, now(), null, null, 0, 0).lastInsertRowid;
+  db.prepare('INSERT INTO transfers(msg,conv,from_uid,to_uid,amount,note,status,at) VALUES(?,?,?,?,?,?,?,?)')
+    .run(id, conv, u.uid, to, amount, note, 'pending', now());
+  const cur = q.getRead.get(conv, u.uid);
+  q.setRead.run(conv, u.uid, Math.max(cur ? cur.last_id : 0, Number(id)));
+  wake();
+  res.json({ message: shape(q.msgById.get(id), u.uid), balance: bal - amount });
+}));
+
+app.post('/api/wallet/accept', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const msg = Number(req.body.msg);
+  const t = db.prepare('SELECT * FROM transfers WHERE msg=?').get(msg);
+  if (!t) return res.status(404).json({ error: 'no-transfer' });
+  if (t.status !== 'pending') return res.status(409).json({ error: 'already', hint: '这笔转账已经收过了' });
+  if (t.to_uid !== u.uid) return res.status(403).json({ error: 'not-receiver' });
+  db.prepare('INSERT OR IGNORE INTO wallet(uid,balance) VALUES(?,0)').run(u.uid);
+  db.prepare('UPDATE wallet SET balance=balance+? WHERE uid=?').run(t.amount, u.uid);
+  db.prepare("UPDATE transfers SET status='accepted' WHERE id=?").run(t.id);
+  const nb = '转账 ¥' + yuan(t.amount) + ' · 已收款' + (t.note ? '｜' + t.note : '');
+  db.prepare('UPDATE messages SET body=? WHERE id=?').run(nb, t.msg);
+  wake();
+  const w = db.prepare('SELECT balance FROM wallet WHERE uid=?').get(u.uid);
+  res.json({ ok: true, balance: w ? w.balance : 0, body: nb });
+}));
 
 /* ---------------- WebSocket /ws ---------------- */
 const wss = new WebSocketServer({ server, path: '/ws' });

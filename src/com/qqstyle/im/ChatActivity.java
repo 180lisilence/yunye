@@ -379,7 +379,92 @@ public class ChatActivity extends Activity implements Store.Listener {
             row.addView(panelItem("@提醒", new View.OnClickListener() {
                 @Override public void onClick(View v) { panel.setVisibility(View.GONE); pickMention(); }
             }), lp);
+        } else {
+            row.addView(panelItem("转账", new View.OnClickListener() {
+                @Override public void onClick(View v) { panel.setVisibility(View.GONE); showTransferDialog(); }
+            }), lp);
         }
+    }
+
+    /** 转账：输入金额 + 备注，走服务端站内零钱，对方点卡片收款。 */
+    private void showTransferDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), 0);
+        final EditText amount = new EditText(this);
+        amount.setHint("金额（元）");
+        amount.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        amount.setTextSize(15);
+        final EditText note = new EditText(this);
+        note.setHint("备注（可选）");
+        note.setTextSize(15);
+        box.addView(amount);
+        box.addView(note);
+
+        final Runnable doTransfer = new Runnable() {
+            @Override public void run() {
+                double amt;
+                try { amt = Double.parseDouble(amount.getText().toString().trim()); }
+                catch (Exception e) { Toast.makeText(ChatActivity.this, "金额格式不对", Toast.LENGTH_SHORT).show(); return; }
+                if (amt <= 0) { Toast.makeText(ChatActivity.this, "金额要大于 0", Toast.LENGTH_SHORT).show(); return; }
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            Api.transfer(ChatActivity.this, convId, amt, note.getText().toString().trim());
+                            runOnUiThread(new Runnable() {
+                                @Override public void run() {
+                                    store.syncNow();
+                                    renderHistory();
+                                    Toast.makeText(ChatActivity.this, "转账已发出，等对方收款", Toast.LENGTH_SHORT).show();
+                                }
+                            });
+                        } catch (Exception e) {
+                            final String msg = Api.friendly(e);
+                            runOnUiThread(new Runnable() {
+                                @Override public void run() { Toast.makeText(ChatActivity.this, msg, Toast.LENGTH_LONG).show(); }
+                            });
+                        }
+                    }
+                }, "yunye-transfer").start();
+            }
+        };
+
+        Ui.dialog(this).setTitle("转账给 " + name).setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("转账", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { doTransfer.run(); }
+                }).show();
+    }
+
+    /** 收到对方的转账卡片：点一下确认收款。 */
+    private void acceptTransfer(final Store.Msg m) {
+        Ui.dialog(this).setTitle("确认收款").setMessage(m.body)
+                .setNegativeButton("稍后", null)
+                .setPositiveButton("收款", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                try {
+                                    org.json.JSONObject r = Api.acceptTransfer(ChatActivity.this, m.id);
+                                    final String nb = r.optString("body", m.body);
+                                    runOnUiThread(new Runnable() {
+                                        @Override public void run() {
+                                            m.body = nb;
+                                            store.syncNow();
+                                            renderHistory();
+                                            Toast.makeText(ChatActivity.this, "已收款", Toast.LENGTH_SHORT).show();
+                                        }
+                                    });
+                                } catch (Exception e) {
+                                    final String msg = Api.friendly(e);
+                                    runOnUiThread(new Runnable() {
+                                        @Override public void run() { Toast.makeText(ChatActivity.this, msg, Toast.LENGTH_LONG).show(); }
+                                    });
+                                }
+                            }
+                        }, "yunye-accept").start();
+                    }
+                }).show();
     }
 
     /** 群里 @ 某人：拉成员列表，选中把 @昵称 插到输入框光标处。 */
@@ -1411,6 +1496,51 @@ public class ChatActivity extends Activity implements Store.Listener {
         store.sendMedia(convId, "pat", me + " 拍了拍 " + target, null, null, 0, 0);
     }
 
+    /** 转账卡片：橙黄色块 + 金额/备注 + 状态，对方待收款时点一下收款。 */
+    private View buildTransferCard(final Store.Msg m) {
+        String body = m.body == null ? "转账" : m.body;
+        boolean pending = body.contains("待收款");
+        String amt = body;
+        String note = "";
+        try {
+            int i = body.indexOf('¥');
+            if (i >= 0) {
+                int dot = body.indexOf('·', i);
+                amt = "¥" + body.substring(i + 1, dot < 0 ? body.length() : dot).trim();
+            }
+            int bar = body.indexOf('｜');
+            if (bar >= 0) note = body.substring(bar + 1).trim();
+        } catch (Exception ignored) { }
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        card.setBackground(Ui.round(0xFFFFF3E0, Ui.dp(this, 10)));
+        card.setMinimumWidth(Ui.dp(this, 150));
+
+        TextView a = Ui.boldText(this, amt, 20, 0xFFE08A00);
+        card.addView(a);
+        if (note.length() > 0) {
+            TextView n = Ui.text(this, note, 12, 0xFF7A6A50);
+            LinearLayout.LayoutParams p = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            p.topMargin = Ui.dp(this, 4);
+            card.addView(n, p);
+        }
+        String st = pending ? (m.mine ? "等你收款·对方确认" : "点击收款") : "已收款";
+        TextView s = Ui.text(this, "转账 · " + st, 11, pending ? 0xFFE05B00 : 0xFF8A8A8A);
+        LinearLayout.LayoutParams sp = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sp.topMargin = Ui.dp(this, 6);
+        card.addView(s, sp);
+
+        if (pending && !m.mine && m.id > 0) {
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { acceptTransfer(m); }
+            });
+        }
+        fixBubbleSize(card);
+        return card;
+    }
+
     private View buildContent(Store.Msg m) {
         String kind = m.kind == null ? "text" : m.kind;
         if (kind.equals("pat")) {
@@ -1420,6 +1550,9 @@ public class ChatActivity extends Activity implements Store.Listener {
             tv.setGravity(Gravity.CENTER);
             tv.setSingleLine(false);
             return tv;
+        }
+        if (kind.equals("transfer")) {
+            return buildTransferCard(m);
         }
         if (kind.equals("call")) {
             String label = "通话记录";
