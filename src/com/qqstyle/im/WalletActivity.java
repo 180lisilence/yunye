@@ -204,17 +204,12 @@ public class WalletActivity extends Activity {
         return r;
     }
 
-    /** 从 "转账 ¥12.00 · …" / "红包 ¥8.00 · 3个 · 待抢 …" 里取金额。 */
+    /** 从 "转账 12.00 积分 · …" / "红包 8.00 积分 · 3个 · 待抢 …" 里取金额，兼容旧版「¥12.00」。 */
     private double amountOf(String body) {
         if (body == null) return 0;
-        int i = body.indexOf('¥');
-        if (i < 0) return 0;
-        int end = i + 1;
-        while (end < body.length()) {
-            char ch = body.charAt(end);
-            if ((ch >= '0' && ch <= '9') || ch == '.') end++;
-            else break;
-        }
-        try { return Double.parseDouble(body.substring(i + 1, end)); } catch (Exception e) { return 0; }
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("[0-9]+(?:\\.[0-9]+)?").matcher(body);
+        if (!m.find()) return 0;
+        try { return Double.parseDouble(m.group()); } catch (Exception e) { return 0; }
     }
 }

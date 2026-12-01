@@ -882,7 +882,7 @@ app.post('/api/wallet/redpacket', wrap((req, res) => {
     const bal = w ? w.balance : 0;
     if (bal < total) return { err: 'insufficient', bal };
     db.prepare('UPDATE wallet SET balance=balance-? WHERE uid=?').run(total, u.uid);
-    const body = '红包 ¥' + yuan(total) + ' · ' + count + '个 · 待抢 0/' + count + (note ? '｜' + note : '');
+    const body = '红包 ' + yuan(total) + ' 积分 · ' + count + '个 · 待抢 0/' + count + (note ? '｜' + note : '');
     const id = db.prepare(`INSERT INTO messages(conv,sender,kind,body,client_id,created_at,media_url,media_name,media_size,media_dur)
         VALUES(?,?,?,?,?,?,?,?,?,?)`).run(conv, u.uid, 'redpacket', body, null, now(), null, null, 0, 0).lastInsertRowid;
     db.prepare('INSERT INTO redpackets(msg,conv,from_uid,total,count,left_count,left_amount,note,at) VALUES(?,?,?,?,?,?,?,?,?)')
@@ -925,7 +925,7 @@ app.post('/api/wallet/grab', wrap((req, res) => {
     const lc = p.left_count - 1, la = Math.max(0, p.left_amount - amt);
     db.prepare('UPDATE redpackets SET left_count=?, left_amount=? WHERE id=?').run(lc, la, p.id);
     const tail = lc === 0 ? ' · 已抢完' : ' · 待抢 ' + (p.count - lc) + '/' + p.count;
-    const nb = '红包 ¥' + yuan(p.total) + ' · ' + p.count + '个' + tail + (p.note ? '｜' + p.note : '');
+    const nb = '红包 ' + yuan(p.total) + ' 积分 · ' + p.count + '个' + tail + (p.note ? '｜' + p.note : '');
     db.prepare('UPDATE messages SET body=? WHERE id=?').run(nb, p.msg);
     return { amt, lc, nb };
   });
@@ -964,7 +964,7 @@ app.post('/api/wallet/transfer', wrap((req, res) => {
     const bal = w ? w.balance : 0;
     if (bal < amount) return { err: 'insufficient', bal };
     db.prepare('UPDATE wallet SET balance=balance-? WHERE uid=?').run(amount, u.uid);
-    const body = '转账 ¥' + yuan(amount) + ' · 待收款' + (note ? '｜' + note : '');
+    const body = '转账 ' + yuan(amount) + ' 积分 · 待收款' + (note ? '｜' + note : '');
     const id = db.prepare(`INSERT INTO messages(conv,sender,kind,body,client_id,created_at,media_url,media_name,media_size,media_dur)
         VALUES(?,?,?,?,?,?,?,?,?,?)`).run(conv, u.uid, 'transfer', body, null, now(), null, null, 0, 0).lastInsertRowid;
     db.prepare('INSERT INTO transfers(msg,conv,from_uid,to_uid,amount,note,status,at) VALUES(?,?,?,?,?,?,?,?)')
@@ -993,7 +993,7 @@ app.post('/api/wallet/accept', wrap((req, res) => {
     db.prepare('INSERT OR IGNORE INTO wallet(uid,balance) VALUES(?,0)').run(u.uid);
     db.prepare('UPDATE wallet SET balance=balance+? WHERE uid=?').run(t.amount, u.uid);
     db.prepare("UPDATE transfers SET status='accepted' WHERE id=?").run(t.id);
-    const nb = '转账 ¥' + yuan(t.amount) + ' · 已收款' + (t.note ? '｜' + t.note : '');
+    const nb = '转账 ' + yuan(t.amount) + ' 积分 · 已收款' + (t.note ? '｜' + t.note : '');
     db.prepare('UPDATE messages SET body=? WHERE id=?').run(nb, t.msg);
     return { nb };
   });

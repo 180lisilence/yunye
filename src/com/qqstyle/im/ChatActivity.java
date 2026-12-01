@@ -21,6 +21,7 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.ImageView;
@@ -254,6 +255,24 @@ public class ChatActivity extends Activity implements Store.Listener {
         });
 
         setContentView(root);
+        // 窗口是 edge-to-edge 绘制，底部输入栏会画到导航栏底下，导致"+"、表情、语音点不到：
+        // 这里按系统底部 inset 让出导航栏高度，保证输入栏整体可点
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                int bottom = insets.getSystemWindowInsetBottom();
+                if (v.getPaddingBottom() != bottom) v.setPadding(0, 0, 0, bottom);
+                return insets;
+            }
+        });
+        root.requestApplyInsets();
+        root.post(new Runnable() {
+            @Override public void run() {
+                WindowInsets ins = root.getRootWindowInsets();
+                if (ins != null && ins.getSystemWindowInsetBottom() > 0) {
+                    root.setPadding(0, 0, 0, ins.getSystemWindowInsetBottom());
+                }
+            }
+        });
         // 恢复上次没发出去的草稿（进来先清掉标记，出去没发再存回）
         String draft = com.qqstyle.im.data.Drafts.get(this, convId);
         if (draft.length() > 0) {
@@ -480,7 +499,7 @@ public class ChatActivity extends Activity implements Store.Listener {
                             Api.redPacket(ChatActivity.this, convId, amt, fc, note.getText().toString().trim());
                             runOnUiThread(new Runnable() {
                                 @Override public void run() {
-                                    store.syncNow();
+                                    store.syncAsync();
                                     renderHistory();
                                     Toast.makeText(ChatActivity.this, "红包已发出", Toast.LENGTH_SHORT).show();
                                 }
@@ -514,10 +533,10 @@ public class ChatActivity extends Activity implements Store.Listener {
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
                             m.body = nb;
-                            store.syncNow();
+                            store.syncAsync();
                             renderHistory();
                             Ui.dialog(ChatActivity.this).setTitle("抢到啦")
-                                    .setMessage("¥" + amt + " 已存入零钱积分")
+                                    .setMessage(amt + " 积分已存入零钱")
                                     .setPositiveButton("知道了", null).show();
                         }
                     });
@@ -558,7 +577,7 @@ public class ChatActivity extends Activity implements Store.Listener {
                             Api.transfer(ChatActivity.this, convId, amt, note.getText().toString().trim());
                             runOnUiThread(new Runnable() {
                                 @Override public void run() {
-                                    store.syncNow();
+                                    store.syncAsync();
                                     renderHistory();
                                     Toast.makeText(ChatActivity.this, "转账已发出，等对方收款", Toast.LENGTH_SHORT).show();
                                 }
@@ -595,7 +614,7 @@ public class ChatActivity extends Activity implements Store.Listener {
                                     runOnUiThread(new Runnable() {
                                         @Override public void run() {
                                             m.body = nb;
-                                            store.syncNow();
+                                            store.syncAsync();
                                             renderHistory();
                                             Toast.makeText(ChatActivity.this, "已收款", Toast.LENGTH_SHORT).show();
                                         }
@@ -1641,18 +1660,24 @@ public class ChatActivity extends Activity implements Store.Listener {
         store.sendMedia(convId, "pat", me + " 拍了拍 " + target, null, null, 0, 0);
     }
 
+    /** 从红包/转账 body 里取金额数字，兼容旧版「¥12.00」与新版「12.00 积分」。 */
+    private static String moneyOf(String body) {
+        if (body == null) return "0.00";
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("[0-9]+(?:\\.[0-9]+)?").matcher(body);
+        if (!m.find()) return "0.00";
+        String s = m.group();
+        try { return String.format(java.util.Locale.CHINA, "%.2f", Double.parseDouble(s)); }
+        catch (Exception e) { return "0.00"; }
+    }
+
     /** 转账卡片：橙黄色块 + 金额/备注 + 状态，对方待收款时点一下收款。 */
     private View buildTransferCard(final Store.Msg m) {
         String body = m.body == null ? "转账" : m.body;
         boolean pending = body.contains("待收款");
-        String amt = body;
+        String amt = moneyOf(body) + " 积分";
         String note = "";
         try {
-            int i = body.indexOf('¥');
-            if (i >= 0) {
-                int dot = body.indexOf('·', i);
-                amt = "¥" + body.substring(i + 1, dot < 0 ? body.length() : dot).trim();
-            }
             int bar = body.indexOf('｜');
             if (bar >= 0) note = body.substring(bar + 1).trim();
         } catch (Exception ignored) { }
@@ -1690,14 +1715,8 @@ public class ChatActivity extends Activity implements Store.Listener {
     private View buildRedPacketCard(final Store.Msg m) {
         String body = m.body == null ? "红包" : m.body;
         boolean done = body.contains("已抢完");
-        String amt = "¥0.00", cnt = "", note = "";
+        String amt = moneyOf(body) + " 积分", cnt = "", note = "";
         try {
-            int i = body.indexOf('¥');
-            if (i >= 0) {
-                int end = i + 1;
-                while (end < body.length() && (Character.isDigit(body.charAt(end)) || body.charAt(end) == '.')) end++;
-                amt = "¥" + body.substring(i + 1, end).trim();
-            }
             int gi = body.indexOf("个", body.indexOf('·') + 1);
             if (gi >= 0) {
                 int st = gi;
@@ -1713,7 +1732,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
         card.setBackground(Ui.round(done ? 0xFFE8A08E : 0xFFE4453B, Ui.dp(this, 10)));
-        card.setMinimumWidth(Ui.dp(this, 190));
+        card.setMinimumWidth(Ui.dp(this, 210));
 
         TextView btn = Ui.boldText(this, done ? "完" : "開", 15, done ? 0xFFB57A62 : 0xFFE4453B);
         btn.setGravity(Gravity.CENTER);
@@ -1726,7 +1745,8 @@ public class ChatActivity extends Activity implements Store.Listener {
         col.setOrientation(LinearLayout.VERTICAL);
         card.addView(col);
 
-        TextView a = Ui.boldText(this, amt, 18, done ? 0xFFFFF0EA : 0xFFFFF3D6);
+        TextView a = Ui.boldText(this, amt, 16, done ? 0xFFFFF0EA : 0xFFFFF3D6);
+        a.setSingleLine(true);
         col.addView(a);
         String sub = cnt.length() > 0 ? cnt + " · " + (done ? "已抢完" : "手慢无") : (done ? "已抢完" : "手慢无");
         TextView s = Ui.text(this, sub, 12, done ? 0xFFFFD9CC : 0xFFFFDCA8);
