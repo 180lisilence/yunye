@@ -391,7 +391,9 @@ public class SettingsActivity extends Activity {
     }
 
     private String generalLabel() {
-        return Prefs.darkModeLabel(this) + " · " + fontLabel();
+        int dm = Prefs.darkMode(this);
+        String dark = dm == 1 ? "深色" : (dm == 2 ? "跟随系统" : "浅色");
+        return dark + " · 字体" + fontLabel();
     }
 
     private void generalDialog() {
@@ -459,14 +461,15 @@ public class SettingsActivity extends Activity {
 
     private void aboutDialog() {
         Ui.dialog(this).setTitle("云烨 v" + Updater.currentVersion(this))
-                .setMessage("一个自建即时通讯客户端。\n服务端 Node + SQLite，支持多设备登录、图片/文件/语音消息、群聊、动态与主题包。\n\n官网：" + OFFICIAL_URL)
+                .setMessage("一个可自持的即时通讯客户端：多设备登录、图片/文件/语音消息、群聊、动态与主题包。\n\n"
+                        + "开发者可在设置里查看服务端与存储实现，普通使用无需关心。")
                 .setNegativeButton("导出日志", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) { exportCrash(); }
                 })
                 .setNeutralButton("检查更新", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) { Updater.check(SettingsActivity.this, true); }
                 })
-                .setPositiveButton("打开官网", new DialogInterface.OnClickListener() {
+                .setPositiveButton("访问官方网站", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) { openOfficial(); }
                 }).show();
     }

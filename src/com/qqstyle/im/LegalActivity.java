@@ -3,6 +3,8 @@ package com.qqstyle.im;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -41,19 +43,59 @@ public class LegalActivity extends Activity {
         body.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 24));
         sv.addView(body, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(sv);
+
+        android.widget.FrameLayout wrap = new android.widget.FrameLayout(this);
+        wrap.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        wrap.addView(sv, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(wrap);
         setContentView(root);
 
         body.addView(Ui.text(this, "更新日期：2026-12-01　生效日期：2026-12-01", 12, Ui.TEXT_HINT));
         if (isTerms) terms(body); else privacy(body);
         body.addView(Ui.text(this, "如有疑问，可在「关于云烨与帮助」里导出日志或通过官网反馈。", 12, Ui.TEXT_HINT));
+
+        // 目录：长文没有锚点很难定位，右上角挂一个可点的悬浮入口
+        if (!heads.isEmpty()) {
+            TextView toc = Ui.text(this, "☰ 目录", 12, Ui.BLUE);
+            toc.setGravity(Gravity.CENTER);
+            toc.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
+            toc.setBackground(Ui.roundStroke(0xF0FFFFFF, Ui.dp(this, 16), Ui.blend(Ui.BLUE, 0xFFFFFFFF, 0.4f), Ui.dp(this, 1)));
+            toc.setElevation(Ui.dp(this, 4));
+            android.widget.FrameLayout.LayoutParams tp = new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP | Gravity.RIGHT);
+            tp.topMargin = Ui.dp(this, 12);
+            tp.rightMargin = Ui.dp(this, 12);
+            final ScrollView scroll = sv;
+            final java.util.List<String> keys = new java.util.ArrayList<String>(heads.keySet());
+            toc.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    new android.app.AlertDialog.Builder(LegalActivity.this)
+                            .setTitle("目录")
+                            .setItems(keys.toArray(new String[0]),
+                                    new android.content.DialogInterface.OnClickListener() {
+                                        @Override public void onClick(android.content.DialogInterface d, int which) {
+                                            TextView target = heads.get(keys.get(which));
+                                            if (target != null) scroll.smoothScrollTo(0, Math.max(0, target.getTop() - Ui.dp(LegalActivity.this, 8)));
+                                        }
+                                    })
+                            .setNegativeButton("关闭", null)
+                            .show();
+                }
+            });
+            wrap.addView(toc, tp);
+        }
     }
+
+    private final java.util.LinkedHashMap<String, TextView> heads = new java.util.LinkedHashMap<String, TextView>();
 
     private void head(LinearLayout body, String t) {
         TextView v = Ui.boldText(this, t, 15, Ui.TEXT_MAIN);
         LinearLayout.LayoutParams lp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = Ui.dp(this, 18);
         body.addView(v, lp);
+        heads.put(t, v);
     }
 
     private void para(LinearLayout body, String t) {

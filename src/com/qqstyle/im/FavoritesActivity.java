@@ -14,6 +14,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.qqstyle.im.data.Api;
+import com.qqstyle.im.data.MediaUtil;
 import com.qqstyle.im.data.Store;
 import com.qqstyle.im.ui.ThemeManager;
 import com.qqstyle.im.ui.Ui;
@@ -103,6 +104,14 @@ public class FavoritesActivity extends Activity {
         }, "yunye-favsync").start();
     }
 
+    /** 大小标注：图片收藏给个体积参考，避免只看到“[图片]”。 */
+    private String sizeText(long size) {
+        if (size <= 0) return "";
+        if (size < 1024) return " · " + size + " B";
+        if (size < 1024 * 1024) return String.format(Locale.CHINA, " · %.1f KB", size / 1024f);
+        return String.format(Locale.CHINA, " · %.1f MB", size / (1024f * 1024f));
+    }
+
     private void render() {
         if (list == null) return;
         list.removeAllViews();
@@ -112,19 +121,50 @@ public class FavoritesActivity extends Activity {
             return;
         }
         for (final Store.Msg m : favs) {
-            LinearLayout r = new LinearLayout(this);
-            r.setOrientation(LinearLayout.VERTICAL);
-            r.setBackgroundColor(Ui.CARD_BG);
-            r.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
             String label = m.kind.equals("image") ? "[图片]" : (m.kind.equals("file") ? "[文件]" : (m.kind.equals("voice") ? "[语音]" : ""));
-            r.addView(Ui.text(this, (m.senderName == null ? "" : m.senderName) + "  " + label, 12, Ui.TEXT_SUB));
-            if (m.body != null && m.body.length() > 0) {
-                TextView body = Ui.text(this, m.body, 14.5f, Ui.TEXT_MAIN);
-                body.setPadding(0, Ui.dp(this, 4), 0, 0);
-                r.addView(body);
+            LinearLayout r = new LinearLayout(this);
+            if (m.kind.equals("image") && m.mediaUrl != null) {
+                // 图片收藏给缩略图 + 大小，纯文字“[图片]”看不出收藏了什么
+                r.setOrientation(LinearLayout.HORIZONTAL);
+                r.setGravity(Gravity.CENTER_VERTICAL);
+                r.setBackgroundColor(Ui.CARD_BG);
+                r.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+                final android.widget.ImageView thumb = new android.widget.ImageView(this);
+                thumb.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                thumb.setBackground(Ui.round(Ui.blend(Ui.CARD_BG, Ui.DIVIDER, 0.6f), Ui.dp(this, 6)));
+                r.addView(thumb, Ui.lp(Ui.dp(this, 56), Ui.dp(this, 56)));
+                LinearLayout col = new LinearLayout(this);
+                col.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams clp = Ui.lpw(1);
+                clp.leftMargin = Ui.dp(this, 12);
+                col.addView(Ui.text(this, (m.senderName == null ? "" : m.senderName) + "  " + label + sizeText(m.mediaSize),
+                        12, Ui.TEXT_SUB));
+                col.addView(Ui.text(this, new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(new Date(m.at)),
+                        11, Ui.TEXT_HINT));
+                r.addView(col, clp);
+                final String url = Api.absUrl(m.mediaUrl);
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        final android.graphics.Bitmap bmp = MediaUtil.loadImage(url, 160);
+                        if (bmp == null) return;
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() { thumb.setImageBitmap(bmp); }
+                        });
+                    }
+                }, "yunye-favthumb").start();
+            } else {
+                r.setOrientation(LinearLayout.VERTICAL);
+                r.setBackgroundColor(Ui.CARD_BG);
+                r.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+                r.addView(Ui.text(this, (m.senderName == null ? "" : m.senderName) + "  " + label, 12, Ui.TEXT_SUB));
+                if (m.body != null && m.body.length() > 0) {
+                    TextView body = Ui.text(this, m.body, 14.5f, Ui.TEXT_MAIN);
+                    body.setPadding(0, Ui.dp(this, 4), 0, 0);
+                    r.addView(body);
+                }
+                r.addView(Ui.text(this, new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(new Date(m.at)),
+                        11, Ui.TEXT_HINT));
             }
-            r.addView(Ui.text(this, new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(new Date(m.at)),
-                    11, Ui.TEXT_HINT));
             r.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (m.kind.equals("image") && m.mediaUrl != null) {

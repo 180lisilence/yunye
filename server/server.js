@@ -51,6 +51,7 @@ const addCol = (table, col, type) => {
   if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
 };
 addCol('sessions', 'seen_at', 'INTEGER');
+addCol('sessions', 'dev', 'TEXT');
 addCol('messages', 'media_url', 'TEXT');
 addCol('messages', 'media_name', 'TEXT');
 addCol('messages', 'media_size', 'INTEGER');
@@ -61,6 +62,12 @@ db.exec(`CREATE TABLE IF NOT EXISTS friendships(
   created_at INTEGER NOT NULL, PRIMARY KEY(a,b));`);
 const hash = (p) => crypto.createHash('sha256').update('yunye:' + p).digest('hex');
 const token = () => crypto.randomBytes(24).toString('hex');
+/* 登录设备名：客户端在 login/register 里带 device，落进 sessions.dev 供设备管理页展示 */
+const saveDev = (tk, req) => {
+  const dev = String((req.body && req.body.device) || '').trim().slice(0, 48);
+  if (!dev) return;
+  try { db.prepare('UPDATE sessions SET dev=? WHERE token=?').run(dev, tk); } catch (e) {}
+};
 
 /* ---------------- 限流（内存滑动窗口，单进程足够） ---------------- */
 const rlBuckets = new Map();
@@ -196,6 +203,7 @@ app.post('/api/register', wrap((req, res) => {
   const uid = q.insUser.run(account, hash(password), nickname, color, now()).lastInsertRowid;
   db.prepare('INSERT OR IGNORE INTO wallet(uid,balance) VALUES(?,100000)').run(uid);
   const t = token(); q.insSess.run(t, uid, now());
+  saveDev(t, req);
   res.json({ token: t, user: { id: Number(uid), account, nickname, color } });
 }));
 
@@ -207,6 +215,7 @@ app.post('/api/login', wrap((req, res) => {
   const u = q.user.get(account);
   if (!u || u.pass !== hash(password)) return res.status(401).json({ error: 'bad-credential', hint: '账号或密码不对' });
   const t = token(); q.insSess.run(t, u.id, now());
+  saveDev(t, req);
   res.json({ token: t, user: { id: u.id, account: u.account, nickname: u.nickname, color: u.color } });
 }));
 
@@ -773,6 +782,19 @@ app.post('/api/moments/comment', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
+/* 删除自己的动态：连带点赞与评论一起清掉 */
+app.delete('/api/moments/:id', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const mid = Number(req.params.id);
+  const m = db.prepare('SELECT * FROM moments WHERE id=?').get(mid);
+  if (!m) return res.status(404).json({ error: 'no-moment' });
+  if (m.uid !== u.uid) return res.status(403).json({ error: 'not-owner' });
+  db.prepare('DELETE FROM moment_likes WHERE mid=?').run(mid);
+  db.prepare('DELETE FROM moment_comments WHERE mid=?').run(mid);
+  db.prepare('DELETE FROM moments WHERE id=?').run(mid);
+  res.json({ ok: true });
+}));
+
 app.get('/api/moments/comments', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const mid = Number(req.query.id);
@@ -840,8 +862,8 @@ app.post('/api/me/password', wrap((req, res) => {
 
 app.get('/api/sessions', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
-  const rows = db.prepare('SELECT token, created_at, seen_at FROM sessions WHERE uid=? ORDER BY created_at DESC').all(u.uid);
-  res.json({ sessions: rows.map(r => ({ token: r.token.slice(0, 8), at: r.created_at, seen: r.seen_at || r.created_at, current: r.token === u.token ? 1 : 0, full: r.token })) });
+  const rows = db.prepare('SELECT token, created_at, seen_at, dev FROM sessions WHERE uid=? ORDER BY created_at DESC').all(u.uid);
+  res.json({ sessions: rows.map(r => ({ token: r.token.slice(0, 8), dev: r.dev || '', at: r.created_at, seen: r.seen_at || r.created_at, current: r.token === u.token ? 1 : 0, full: r.token })) });
 }));
 
 /** 登录态自检：客户端启动或 401 后调用，用来区分“会话不存在”和“没带 token”。 */

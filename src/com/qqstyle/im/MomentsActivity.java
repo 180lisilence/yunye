@@ -118,7 +118,7 @@ public class MomentsActivity extends Activity {
 
     private View card(final JSONObject m) {
         final long id = m.optLong("id");
-        LinearLayout c = new LinearLayout(this);
+        final LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setBackgroundColor(Ui.CARD_BG);
         c.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 10));
@@ -177,9 +177,25 @@ public class MomentsActivity extends Activity {
                             iv.setImageBitmap(bmp);
                             int w = bmp.getWidth();
                             int vw = Ui.dp(MomentsActivity.this, 200);
-                            int vh = (int) (vw * bmp.getHeight() / (float) w);
-                            if (vh > Ui.dp(MomentsActivity.this, 300)) vh = Ui.dp(MomentsActivity.this, 300);
+                            int full = (int) (vw * bmp.getHeight() / (float) w);
+                            int cap = Ui.dp(MomentsActivity.this, 300);
+                            // 长图（超过 2.4 倍宽）只显示上段，避免整体压缩成一条模糊色带
+                            boolean tall = full > cap * 2.4f;
+                            int vh = tall ? (int) (cap * 1.5f) : Math.min(full, cap);
                             iv.setLayoutParams(Ui.lp(vw, vh));
+                            if (tall) {
+                                iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+                                TextView hint = Ui.text(MomentsActivity.this, "长图 · 点图查看全图 ›", 11.5f, Ui.BLUE);
+                                hint.setPadding(0, Ui.dp(MomentsActivity.this, 4), 0, Ui.dp(MomentsActivity.this, 2));
+                                hint.setOnClickListener(new View.OnClickListener() {
+                                    @Override public void onClick(View v) {
+                                        Intent i = new Intent(MomentsActivity.this, ImageViewerActivity.class);
+                                        i.putExtra("url", url);
+                                        startActivity(i);
+                                    }
+                                });
+                                c.addView(hint);
+                            }
                         }
                     });
                 }
@@ -221,18 +237,57 @@ public class MomentsActivity extends Activity {
         });
         bar.addView(cm);
         if (m.optBoolean("mine")) {
-            TextView del = Ui.text(this, "删除", 12, Ui.TEXT_HINT);
-            del.setOnClickListener(new View.OnClickListener() {
+            // 删除收进右侧「⋯」里，避免主操作区里误触；弹窗里再用红字强调风险
+            TextView more = Ui.text(this, "⋯", 18, Ui.TEXT_SUB);
+            more.setPadding(Ui.dp(this, 12), Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2));
+            more.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    Toast.makeText(MomentsActivity.this, "删除动态待下一版", Toast.LENGTH_SHORT).show();
+                    new android.app.AlertDialog.Builder(MomentsActivity.this)
+                            .setTitle("这条动态")
+                            .setItems(new String[]{"删除这条动态"}, new android.content.DialogInterface.OnClickListener() {
+                                @Override public void onClick(android.content.DialogInterface d, int which) {
+                                    confirmDelete(id);
+                                }
+                            })
+                            .setNegativeButton("取消", null)
+                            .show();
                 }
             });
             View spacer = new View(this);
             bar.addView(spacer, Ui.lpw(1));
-            bar.addView(del);
+            bar.addView(more);
         }
         c.addView(bar);
         return c;
+    }
+
+    /** 删除二次确认：红色确认按钮，避免误删。 */
+    private void confirmDelete(final long mid) {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("删除动态")
+                .setMessage("删除后点赞与评论一并清除，不可恢复。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                try {
+                                    Api.deleteMoment(MomentsActivity.this, mid);
+                                    ui.post(new Runnable() {
+                                        @Override public void run() { load(); }
+                                    });
+                                } catch (Exception e) {
+                                    ui.post(new Runnable() {
+                                        @Override public void run() {
+                                            Toast.makeText(MomentsActivity.this, Api.friendly(e), Toast.LENGTH_SHORT).show();
+                                        }
+                                    });
+                                }
+                            }
+                        }, "yunye-delmoment").start();
+                    }
+                })
+                .show();
     }
 
     /** 九宫格：3 列，按可选数量自动换行。 */

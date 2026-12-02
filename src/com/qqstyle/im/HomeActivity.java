@@ -80,7 +80,7 @@ public class HomeActivity extends Activity implements Store.Listener {
             @Override public void onClick(View v) { showMine(); }
         });
 
-        barTitle = Ui.boldText(this, "消息", 17.5f, Color.WHITE);
+        barTitle = Ui.boldText(this, "消息", 19.5f, Color.WHITE);
         LinearLayout.LayoutParams tp = Ui.lpw(1);
         tp.leftMargin = Ui.dp(this, 10);
         bar.addView(barTitle, tp);
@@ -719,16 +719,16 @@ public class HomeActivity extends Activity implements Store.Listener {
         list.addView(csearch, csp);
 
         Object[][] quick = {
-                {Integer.valueOf(Ui.Ico.ADD_FRIEND), Integer.valueOf(0xFF12B7F5), "新朋友"},
+                {Integer.valueOf(Ui.Ico.ADD_FRIEND), Integer.valueOf(0xFF4C8DFF), "新朋友"},
                 {Integer.valueOf(Ui.Ico.GROUP), Integer.valueOf(0xFF6C7BFF), "群通知"},
-                {Integer.valueOf(Ui.Ico.DEVICE), Integer.valueOf(0xFF36C5A0), "设备"},
+                {Integer.valueOf(Ui.Ico.DEVICE), Integer.valueOf(0xFF2FBF9B), "设备"},
         };
         for (final Object[] q : quick) {
             final int qi = ((Integer) q[0]).intValue();
             final int qc = ((Integer) q[1]).intValue();
             final String ql = (String) q[2];
             LinearLayout r = Widgets.row(this);
-            r.addView(Widgets.iconBox(this, qi, qc, 40));
+            r.addView(Widgets.iconBoxSoft(this, qi, qc, 40));
             TextView t = Ui.text(this, ql, 16, Ui.TEXT_MAIN);
             LinearLayout.LayoutParams tp = Ui.lpw(1);
             tp.leftMargin = Ui.dp(this, 12);
@@ -765,8 +765,11 @@ public class HomeActivity extends Activity implements Store.Listener {
         android.widget.FrameLayout fl = new android.widget.FrameLayout(this);
         fl.addView(sv, new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        fl.addView(buildIndexBar(), new android.widget.FrameLayout.LayoutParams(
-                Ui.dp(this, 22), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT | Gravity.CENTER_VERTICAL));
+        // 索引条离屏幕右边缘留 6dp，减少边缘误触
+        android.widget.FrameLayout.LayoutParams ibp = new android.widget.FrameLayout.LayoutParams(
+                Ui.dp(this, 24), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        ibp.rightMargin = Ui.dp(this, 6);
+        fl.addView(buildIndexBar(), ibp);
         return fl;
     }
 
@@ -821,7 +824,9 @@ public class HomeActivity extends Activity implements Store.Listener {
                 LinearLayout mid = new LinearLayout(this);
                 mid.setOrientation(LinearLayout.VERTICAL);
                 mid.addView(Ui.text(this, nm, 16, Ui.TEXT_MAIN));
-                TextView sub = Ui.text(this, "云烨号：" + f.optString("account"), 11, Ui.TEXT_HINT);
+                TextView sub = Ui.text(this, "云烨号：" + f.optString("account")
+                        + (remark.length() > 0 && f.optString("name").length() > 0
+                        && !f.optString("name").equals(nm) ? " · " + f.optString("name") : ""), 11, Ui.TEXT_HINT);
                 LinearLayout.LayoutParams sp2 = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 sp2.topMargin = Ui.dp(this, 2);
                 mid.addView(sub, sp2);
@@ -861,8 +866,11 @@ public class HomeActivity extends Activity implements Store.Listener {
 
     // ---------------- 动态页 ----------------
     private View buildDynamicPage() {
+        android.widget.FrameLayout wrap = new android.widget.FrameLayout(this);
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(Ui.PAGE_BG);
+        sv.setClipToPadding(false);
+        sv.setPadding(0, 0, 0, Ui.dp(this, 76));   // 给右下角悬浮按钮让位
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
         sv.addView(list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -920,24 +928,13 @@ public class HomeActivity extends Activity implements Store.Listener {
             @Override public void onClick(View v) { startActivity(new Intent(HomeActivity.this, SearchActivity.class)); }
         });
         header.addView(dsearch, dsp);
-
-        TextView add = Ui.text(this, "记录此刻", 13, Ui.TEXT_SUB);
-        add.setGravity(Gravity.CENTER);
-        add.setBackground(Ui.roundStroke(0xFFFAFAFB, Ui.dp(this, 18), 0xFFE3E3E8, Ui.dp(this, 1)));
-        add.setTextColor(Ui.TEXT_SUB);
-        LinearLayout.LayoutParams addp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 34));
-        addp.topMargin = Ui.dp(this, 14);
-        add.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openMoments(true); }
-        });
-        header.addView(add, addp);
         list.addView(header);
         list.addView(Ui.space(this, 8));
 
         // 快捷入口：2×2 卡片，比两行通栏列表更有分区感，也把页面中段填实
         final String[] titles = {"好友动态", "空间相册", "我的收藏", "扫一扫"};
         final int[] ico = {Ui.Ico.MOMENT, Ui.Ico.CAMERA, Ui.Ico.BOOKMARK, Ui.Ico.SCAN};
-        final int[] col = {0xFF12B7F5, 0xFFFF9F43, 0xFF33C1FF, 0xFF2F7DD1};
+        final int[] col = {0xFF4C8DFF, 0xFFFF9F43, 0xFF9B7BF0, 0xFF2FBF9B};
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
         grid.setBackgroundColor(Ui.CARD_BG);
@@ -1005,7 +1002,25 @@ public class HomeActivity extends Activity implements Store.Listener {
             @Override public void onClick(View v) { startActivity(new Intent(HomeActivity.this, MomentsActivity.class)); }
         });
         list.addView(go, gp);
-        return sv;
+
+        // 「记录此刻」改成右下角悬浮按钮：头部不再被长条按钮占掉一整行
+        android.widget.FrameLayout.LayoutParams svp = new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        wrap.addView(sv, svp);
+        TextView fab = Ui.boldText(this, "+", 26, Color.WHITE);
+        fab.setGravity(Gravity.CENTER);
+        fab.setBackground(Ui.round(Ui.BLUE, Ui.dp(this, 26)));
+        fab.setElevation(Ui.dp(this, 6));
+        fab.setContentDescription("记录此刻");
+        android.widget.FrameLayout.LayoutParams fabp = new android.widget.FrameLayout.LayoutParams(
+                Ui.dp(this, 52), Ui.dp(this, 52), Gravity.BOTTOM | Gravity.RIGHT);
+        fabp.rightMargin = Ui.dp(this, 18);
+        fabp.bottomMargin = Ui.dp(this, 18);
+        fab.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openMoments(true); }
+        });
+        wrap.addView(fab, fabp);
+        return wrap;
     }
     /** 拉最近动态填进动态页；失败给可点击重试的提示，不静默留白。 */
     private void loadFeed(final LinearLayout feed) {
@@ -1201,12 +1216,18 @@ public class HomeActivity extends Activity implements Store.Listener {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.VERTICAL);
         bar.setGravity(Gravity.CENTER);
+        // 微弱的圆角底 + 内缩，避免贴边误触，也让浮字不至于直接压在白底上
+        bar.setBackground(Ui.round(0x14333333, Ui.dp(this, 12)));
+        bar.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
         String letters = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ";
         for (int i = 0; i < letters.length(); i++) {
             final String L = String.valueOf(letters.charAt(i));
             TextView t = Ui.boldText(this, L, 10, Ui.TEXT_SUB);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, Ui.dp(this, 1), 0, Ui.dp(this, 1));
+            if (android.os.Build.VERSION.SDK_INT >= 21) {
+                t.setBackground(Widgets.ripple(this, 0x00000000));
+            }
             t.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     letterFilter = (letterFilter != null && letterFilter.equals(L)) ? null : L;

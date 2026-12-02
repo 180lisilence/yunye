@@ -81,7 +81,7 @@ public class DevicesActivity extends Activity {
     }
 
     private void render(JSONArray arr) {
-        TextView head = Ui.text(this, "共 " + arr.length() + " 台设备在线，点击可下线其它设备", 12, Ui.TEXT_HINT);
+        TextView head = Ui.text(this, "共 " + arr.length() + " 台设备在线，点右侧「下线」可移除其它设备", 12, Ui.TEXT_HINT);
         head.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 8));
         list.addView(head);
         java.util.List<JSONObject> items = new java.util.ArrayList<JSONObject>();
@@ -95,15 +95,20 @@ public class DevicesActivity extends Activity {
                 JSONObject o = items.get(i);
                 final String full = o.optString("full");
                 final boolean current = o.optInt("current") == 1;
+                String dev = o.optString("dev", "");
                 String when = new SimpleDateFormat("MM-dd HH:mm", Locale.CHINA)
                         .format(new Date(o.optLong("at")));
                 LinearLayout r = Widgets.row(this);
                 if (i >= 6) { list.addView(Ui.text(this, "仅显示最近 6 台，其余已隐藏", 11, Ui.TEXT_HINT)); break; }
-                r.addView(new Ui.Avatar(this, current ? "本机" : "设备", Ui.BLUE, Ui.dp(this, 40)));
+                r.addView(new Ui.Avatar(this, current ? "本机" : (dev.length() > 0 ? dev : "设备"),
+                        current ? Ui.BLUE : Ui.colorOf(dev), Ui.dp(this, 40)));
                 LinearLayout mid = new LinearLayout(this);
                 mid.setOrientation(LinearLayout.VERTICAL);
-                mid.addView(Ui.text(this, current ? "当前设备（本机）" : "设备 " + o.optString("token"), 15.5f, Ui.TEXT_MAIN));
-                mid.addView(Ui.text(this, "登录时间：" + when, 11, Ui.TEXT_HINT));
+                String title = current ? "当前设备（本机）"
+                        : (dev.length() > 0 ? dev : "未知设备");
+                mid.addView(Ui.text(this, title, 15.5f, Ui.TEXT_MAIN));
+                mid.addView(Ui.text(this, (current ? "登录时间：" : "设备标识 " + o.optString("token") + " · 登录 ")
+                        + when, 11, Ui.TEXT_HINT));
                 LinearLayout.LayoutParams mp = Ui.lpw(1);
                 mp.leftMargin = Ui.dp(this, 12);
                 r.addView(mid, mp);

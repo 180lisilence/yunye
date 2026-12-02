@@ -44,6 +44,17 @@ public final class Widgets {
         return box;
     }
 
+    /** 浅色底的图标块：低饱和底色 + 同色系线框图标（用于功能入口，避免高饱和块扎眼）。 */
+    public static LinearLayout iconBoxSoft(Context c, int icoType, int color, int sizeDp) {
+        LinearLayout box = new LinearLayout(c);
+        box.setGravity(Gravity.CENTER);
+        int s = Ui.dp(c, sizeDp);
+        box.setLayoutParams(new LinearLayout.LayoutParams(s, s));
+        box.setBackground(Ui.round(Ui.blend(color, 0xFFFFFFFF, 0.82f), Ui.dp(c, sizeDp / 5f)));
+        box.addView(new Ui.Ico(c, icoType, Ui.dp(c, sizeDp - 14)).tint(color));
+        return box;
+    }
+
     /** 灰色分组标题（联系人字母分组 / 设置分段）。 */
     public static TextView section(Context c, String text) {
         TextView t = Ui.boldText(c, text, 13, Ui.TEXT_SUB);
@@ -103,7 +114,7 @@ public final class Widgets {
     }
 
     private static TextView timeText(Context c, String time) {
-        TextView t = Ui.text(c, time, 11.5f, Ui.TEXT_HINT);
+        TextView t = Ui.text(c, time, 11.5f, 0xFF86868C);
         t.setSingleLine(true);
         t.setGravity(Gravity.RIGHT);
         t.setMinWidth(Ui.dp(c, 68));
@@ -122,7 +133,9 @@ public final class Widgets {
         String avatarName = name == null ? "" : name;
         if (avatarName.startsWith("📌 ")) avatarName = avatarName.substring(3);
         if (avatarName.startsWith("🔕 ")) avatarName = avatarName.substring(3);
-        r.addView(new Ui.Avatar(c, group ? "群" : avatarName, color, Ui.dp(c, 44), group));
+        // 群头像不再统一写「群」：用群名首字 + 名字派生色，列表里一眼能区分
+        int avatarColor = group ? Ui.colorOf(avatarName) : color;
+        r.addView(new Ui.Avatar(c, group ? avatarName : avatarName, avatarColor, Ui.dp(c, 44), group));
 
         LinearLayout mid = new LinearLayout(c);
         mid.setOrientation(LinearLayout.VERTICAL);

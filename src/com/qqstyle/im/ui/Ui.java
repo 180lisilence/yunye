@@ -96,6 +96,16 @@ public final class Ui {
         TEXT_HINT = 0xFF8C8C92;
     }
     /** 颜色混合：a 为主，b 占比 0~1。 */
+    /** 由字符串稳定取一个主题内可用的色值：同一个群名每次都是同一个颜色。 */
+    public static int colorOf(String s) {
+        int[] palette = {0xFF4C8DFF, 0xFF6C7BFF, 0xFF9B7BF0, 0xFF2FA9C6,
+                0xFF2FBF9B, 0xFFFF9F43, 0xFFE0568C, 0xFF8A93A6};
+        if (s == null || s.length() == 0) return palette[0];
+        int h = 0;
+        for (int i = 0; i < s.length(); i++) h = (h * 31 + s.charAt(i)) & 0x7FFFFFFF;
+        return palette[h % palette.length];
+    }
+
     public static int blend(int a, int b, float ratio) {
         float r = 1f - ratio;
         int ar = (a >> 16) & 0xFF, ag = (a >> 8) & 0xFF, ab = a & 0xFF;
