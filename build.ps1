@@ -11,6 +11,11 @@ $ver  = ([regex]::Match((Get-Content (Join-Path $root 'AndroidManifest.xml') -Ra
 $apk  = Join-Path $root ("YunYe-$ver.apk")
 $env:JAVA_HOME = $jdk
 $env:Path = "$jdk\bin;$bt;$env:Path"
+# d8 default heap OOMs here (MuMu/qemu hold several GB, pagefile commit errno=1455) -> cap to 1G
+$heapMb = '1024'
+$env:JAVA_OPTS = ('-Xmx' + $heapMb + 'm')
+$env:_JAVA_OPTIONS = ('-Xmx' + $heapMb + 'm')
+Write-Host ('[0/6] JAVA_OPTS ' + $env:JAVA_OPTS)
 
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 Remove-Item -Recurse -Force (Join-Path $out 'gen'), (Join-Path $out 'classes'), (Join-Path $out 'dex'), (Join-Path $out 'res.zip'), (Join-Path $out 'base.apk') -ErrorAction SilentlyContinue
