@@ -379,17 +379,21 @@ app.get('/api/file/:fn', wrap((req, res) => {
   const fn = String(req.params.fn || '').replace(/[^A-Za-z0-9._-]/g, '');
   if (!fn || fn.includes('..')) return res.status(400).json({ error: 'bad-name' });
   const rec = db.prepare('SELECT * FROM files WHERE fn=?').get(fn);
+  // 动态图片在 moments 表里引用，不属于任何会话；登录用户即可看，否则自己发的动态也 403
+  const inMoment = !!db.prepare('SELECT 1 FROM moments WHERE img LIKE ? OR imgs LIKE ?')
+    .get('%' + fn + '%', '%' + fn + '%');
   let allowed = false;
   if (rec) {
     if (rec.uid === u.uid) allowed = true;
     else if (rec.conv && q.member.get(rec.conv, u.uid)) allowed = true;
+    else if (inMoment) allowed = true;
     else {
       const refs = db.prepare('SELECT conv FROM messages WHERE media_url LIKE ?').all('%' + fn + '%');
       allowed = refs.some(r => q.member.get(r.conv, u.uid));
     }
   } else {
     const refs = db.prepare('SELECT conv FROM messages WHERE media_url LIKE ?').all('%' + fn + '%');
-    allowed = refs.some(r => q.member.get(r.conv, u.uid));
+    allowed = inMoment || refs.some(r => q.member.get(r.conv, u.uid));
   }
   if (!allowed) return res.status(403).json({ error: 'forbidden', hint: '无权访问该文件' });
   const p = path.join(FILES_DIR, fn);
