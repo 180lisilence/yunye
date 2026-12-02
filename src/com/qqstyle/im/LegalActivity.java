@@ -76,8 +76,23 @@ public class LegalActivity extends Activity {
                             .setItems(keys.toArray(new String[0]),
                                     new android.content.DialogInterface.OnClickListener() {
                                         @Override public void onClick(android.content.DialogInterface d, int which) {
-                                            TextView target = heads.get(keys.get(which));
-                                            if (target != null) scroll.smoothScrollTo(0, Math.max(0, target.getTop() - Ui.dp(LegalActivity.this, 8)));
+                                            d.dismiss();
+                                            final TextView target = heads.get(keys.get(which));
+                                            if (target == null) return;
+                                            // 目录项在 body 内多层嵌套，累加各级 getTop 才是相对 ScrollView 的真实偏移；
+                                            // 用 post 等弹窗收起、布局稳定后再滚，避免落点偏上一截
+                                            scroll.post(new Runnable() {
+                                                @Override public void run() {
+                                                    int y = 0;
+                                                    View v = target;
+                                                    while (v != null && v != scroll) {
+                                                        y += v.getTop();
+                                                        android.view.ViewParent p = v.getParent();
+                                                        v = (p instanceof View) ? (View) p : null;
+                                                    }
+                                                    scroll.smoothScrollTo(0, Math.max(0, y - Ui.dp(LegalActivity.this, 12)));
+                                                }
+                                            });
                                         }
                                     })
                             .setNegativeButton("关闭", null)

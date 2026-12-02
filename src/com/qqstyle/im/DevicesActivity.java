@@ -104,8 +104,10 @@ public class DevicesActivity extends Activity {
                         current ? Ui.BLUE : Ui.colorOf(dev), Ui.dp(this, 40)));
                 LinearLayout mid = new LinearLayout(this);
                 mid.setOrientation(LinearLayout.VERTICAL);
-                String title = current ? "当前设备（本机）"
-                        : (dev.length() > 0 ? dev : "未知设备");
+                // 本机行也带型号，便于和其它设备对照；老会话没记型号就别硬编
+                String localModel = (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim();
+                String title = current ? ("当前设备（本机）· " + localModel)
+                        : (dev.length() > 0 ? dev : "历史设备（未记录型号）");
                 mid.addView(Ui.text(this, title, 15.5f, Ui.TEXT_MAIN));
                 mid.addView(Ui.text(this, (current ? "登录时间：" : "设备标识 " + o.optString("token") + " · 登录 ")
                         + when, 11, Ui.TEXT_HINT));

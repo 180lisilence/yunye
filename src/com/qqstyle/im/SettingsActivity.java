@@ -183,6 +183,12 @@ public class SettingsActivity extends Activity {
         addSetting(ab, Ui.Ico.LOCK, 0xFF36C5A0, "隐私政策", null, true, new View.OnClickListener() {
             @Override public void onClick(View v) { LegalActivity.open(SettingsActivity.this, LegalActivity.DOC_PRIVACY); }
         });
+        // 逃生口：默认三条内置基址之外，允许自填服务器地址（换机房/域名不可达时用）
+        addSetting(ab, Ui.Ico.INFO_CIRCLE, 0xFF6B7A8F, "服务器地址",
+                Api.baseOverride(this).length() > 0 ? Api.baseOverride(this) : "默认（内置域名与 IP 直连）", true,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { editServerBase(); }
+                });
 
         // 注销账号：与「退出登录」区分，属不可逆删号
         LinearLayout delCard = card();
@@ -526,6 +532,34 @@ public class SettingsActivity extends Activity {
                                 }
                             }
                         }, "yunye-delete").start();
+                    }
+                }).show();
+    }
+
+    /** 自定义服务器地址：留空即恢复内置轮转。改动后重连由下一次请求生效。 */
+    private void editServerBase() {
+        final EditText et = new EditText(this);
+        et.setText(Api.baseOverride(this));
+        et.setHint("https://example.com/yunye/api/");
+        et.setSingleLine(true);
+        et.setTextSize(14);
+        et.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
+        Ui.dialog(this)
+                .setTitle("服务器地址")
+                .setMessage("留空表示使用内置的三条基址（域名 / IP 直连 / 备用域名）。换了机房或域名解析不通时，在这里填新地址可继续登录。")
+                .setView(et)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        String v = et.getText().toString().trim();
+                        if (v.length() > 0 && !v.startsWith("http://") && !v.startsWith("https://")) {
+                            Toast.makeText(SettingsActivity.this, "地址要以 http:// 或 https:// 开头", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        Api.setBaseOverride(SettingsActivity.this, v);
+                        Toast.makeText(SettingsActivity.this,
+                                v.length() == 0 ? "已恢复默认基址" : "已保存，下次请求生效", Toast.LENGTH_SHORT).show();
+                        recreate();
                     }
                 }).show();
     }

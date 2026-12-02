@@ -61,7 +61,7 @@ public class GuideActivity extends Activity {
         body.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
         body.addView(card("聊天与消息", "文字、表情、图片、文件、语音，支持撤回、引用回复、多选转发；左滑左边缘可拉出「我的」抽屉。"));
         body.addView(card("红包与转账", "单聊群聊都能发红包，群红包拼手速；转账走站内零钱，对方点卡片收款，钱包里能看收支明细。"));
-        body.addView(card("你的数据在你自己手里", "服务端 Node + SQLite 自托管，登录设备可查看与下线；主题包、字体大小、深色模式都能自定义。"));
+        body.addView(card("你的数据在你自己手里", "服务端自托管，数据存在你自己的服务器上；登录设备可查看与下线，主题包、字体大小、深色模式都能自定义。"));
         sv.addView(body, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         root.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));

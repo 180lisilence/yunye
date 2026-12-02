@@ -22,6 +22,7 @@ public class SplashActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         ThemeManager.init(this);
+        com.qqstyle.im.data.Api.attach(this);
         CrashLog.install(getApplicationContext());
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);

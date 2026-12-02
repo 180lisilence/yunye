@@ -54,7 +54,10 @@ public class MineActivity extends Activity {
         switchAcc.setPadding(Ui.dp(c, 10), Ui.dp(c, 3), Ui.dp(c, 10), Ui.dp(c, 3));
         switchAcc.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                c.startActivity(new Intent(c, LoginActivity.class));
+                // 切换账号必须先摘掉当前 token，否则登录页会因「已有 token」直接弹回首页
+                Intent sw = new Intent(c, LoginActivity.class);
+                sw.putExtra("reauth", true);
+                c.startActivity(sw);
                 if (act != null) act.finish();
             }
         });

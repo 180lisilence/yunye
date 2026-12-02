@@ -148,8 +148,17 @@ public class LoginActivity extends Activity {
 
         setContentView(root);
 
+        // 从「登录已失效」引导过来时不自动回跳，否则用户点「重新登录」会立刻被弹回首页
+        boolean force = getIntent().getBooleanExtra("reauth", false);
+        if (force) {
+            // 预填上次保存的账号，密码留空，避免旧凭证把页面又顶回首页
+            String acc0 = com.qqstyle.im.data.Prefs.acc(this);
+            if (acc0 != null && acc0.length() > 0) account.setText(acc0);
+            if (Api.loggedIn(this)) Api.clearSession(this);
+        }
+
         // 已有 token 直接进主页
-        if (Api.loggedIn(this)) {
+        if (!force && Api.loggedIn(this)) {
             Store.get(this).boot();
             startActivity(new Intent(this, HomeActivity.class));
             finish();

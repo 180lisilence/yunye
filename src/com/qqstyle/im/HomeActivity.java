@@ -51,6 +51,7 @@ public class HomeActivity extends Activity implements Store.Listener {
         super.onCreate(b);
         ThemeManager.init(this);
         Ui.statusBar(this, Ui.headerTop());
+        Api.attach(this);
         store = Store.get(this);
         store.addListener(this);
         // 重新登录后回到首页：清掉上一轮留下的失联标记，弹窗状态不跨会话
@@ -571,10 +572,35 @@ public class HomeActivity extends Activity implements Store.Listener {
         return sv;
     }
 
+    /** 顶部离线横条：提示消息可能不送达，右侧一键「重新登录」。 */
+    private View buildOfflineBar() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackgroundColor(0xFFFFF1EF);
+        row.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
+
+        TextView msg = Ui.text(this, "当前离线，消息可能不会送达", 12.5f, 0xFFE05A4F);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        row.addView(msg, mp);
+
+        TextView btn = Ui.boldText(this, "重新登录", 12.5f, Color.WHITE);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackground(Ui.round(0xFFE05A4F, Ui.dp(this, 14)));
+        btn.setPadding(Ui.dp(this, 14), Ui.dp(this, 5), Ui.dp(this, 14), Ui.dp(this, 5));
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { goLogin(); }
+        });
+        row.addView(btn);
+        return row;
+    }
+
     /** 会话列表按当前数据重绘：未读数、预览、时间都跟着状态走。 */
     private void renderConvs() {
         if (msgList == null) return;
         msgList.removeAllViews();
+        // 登录态失效时常驻顶部横条：既提示离线，也给一个随时能点的回登录页入口
+        if (store.authLost() || !Api.loggedIn(this)) msgList.addView(buildOfflineBar());
         List<Store.Conv> convs = store.convs();
         java.util.Collections.sort(convs, new java.util.Comparator<Store.Conv>() {
             @Override public int compare(Store.Conv a, Store.Conv b) {
@@ -673,17 +699,50 @@ public class HomeActivity extends Activity implements Store.Listener {
             } else {
                 body = "登录状态已失效，需要重新登录一次。本地聊天记录不会丢，登录后会自动同步。";
             }
-            Ui.dialog(this).setTitle("登录已失效").setMessage(body)
-                    .setNegativeButton("稍后", null)
-                    .setPositiveButton("重新登录", new android.content.DialogInterface.OnClickListener() {
-                        @Override public void onClick(android.content.DialogInterface d, int w) {
-                            startActivity(new android.content.Intent(HomeActivity.this, LoginActivity.class));
-                            finish();
-                        }
-                    }).show();
+            // 这个回调来自后台同步线程（yunye-boot / yunye-sync），建弹窗、刷新列表都必须回主线程
+            final String fbody = body;
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    renderConvs();
+                    Ui.dialog(HomeActivity.this).setTitle("登录已失效").setMessage(fbody)
+                            .setNegativeButton("稍后", null)
+                            .setPositiveButton("重新登录", new android.content.DialogInterface.OnClickListener() {
+                                @Override public void onClick(android.content.DialogInterface d, int w) {
+                                    d.dismiss();
+                                    goLogin();
+                                }
+                            }).show();
+                }
+            });
             return;
         }
-        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+        final String fmsg = msg;
+        runOnUiThread(new Runnable() {
+            @Override public void run() { Toast.makeText(HomeActivity.this, fmsg, Toast.LENGTH_SHORT).show(); }
+        });
+    }
+
+    /** 回到登录页：清本地会话后用 reauth 标记启动，避免登录页把用户又弹回首页。 */
+    private void goLogin() {
+        authDialogShown = false;
+        try {
+            Api.clearSession(this);
+            store.clearAuthLost();
+            Intent it = new Intent(this, LoginActivity.class);
+            it.putExtra("reauth", true);
+            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startActivity(it);
+            finish();
+        } catch (Throwable t) {
+            // 兜底：直接把任务栈清掉重走启动页
+            try {
+                Intent s = new Intent(this, SplashActivity.class);
+                s.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(s);
+                finish();
+            } catch (Throwable ignored) { }
+        }
     }
 
     @Override protected void onDestroy() {
@@ -1049,7 +1108,7 @@ public class HomeActivity extends Activity implements Store.Listener {
                             TextView tip = feedTip(text, needLogin ? Ui.BLUE : Ui.TEXT_SUB);
                             tip.setOnClickListener(new View.OnClickListener() {
                                 @Override public void onClick(View v) {
-                                    if (needLogin) startActivity(new Intent(HomeActivity.this, LoginActivity.class));
+                                    if (needLogin) goLogin();
                                     else loadFeed(feed);
                                 }
                             });
@@ -1066,7 +1125,7 @@ public class HomeActivity extends Activity implements Store.Listener {
                             }
                         }
                         if (shown == 0) {
-                            TextView tip = feedTip("还没有动态，点「记录此刻」发第一条", Ui.TEXT_SUB);
+                            TextView tip = feedTip("还没有动态，点右下角「+」发第一条", Ui.TEXT_SUB);
                             tip.setOnClickListener(new View.OnClickListener() {
                                 @Override public void onClick(View v) { openMoments(true); }
                             });
