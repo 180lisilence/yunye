@@ -5,7 +5,6 @@ out/
 *.keystore
 *.zip
 node_modules/
-data/
 
 # 崩溃/replay 日志
 hs_err_pid*.log
