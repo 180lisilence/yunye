@@ -97,6 +97,10 @@ public final class Api {
         return sp(c).getInt("color", 0xFF3B7BFF);
     }
 
+    public static String avatar(Context c) {
+        return sp(c).getString("avatar", "");
+    }
+
     public static boolean loggedIn(Context c) {
         return token(c).length() > 0 && uid(c) > 0;
     }
@@ -112,11 +116,49 @@ public final class Api {
         e.putString("nickname", user.getString("nickname"));
         e.putString("account", user.optString("account"));
         e.putInt("color", user.optInt("color", 0xFF3B7BFF));
+        e.putString("avatar", user.optString("avatar", ""));
         e.apply();
     }
 
+    /**
+     * 退出登录：只清会话凭证（token/uid），保留账号、昵称、头像、头像色等展示信息，
+     * 下次回到登录页仍可显示「上次登录的账号」供一键登录。
+     */
     public static void clearSession(Context c) {
+        sp(c).edit().remove("token").remove("uid").apply();
+    }
+
+    /** 完全清除本地资料（注销账号/彻底切换时用）：会话与展示信息一并清空。 */
+    public static void wipeSession(Context c) {
         sp(c).edit().clear().apply();
+    }
+
+    /* ---------------- 上次登录（一键登录卡片展示信息，退出后保留） ---------------- */
+
+    /** 记录上次登录账号的展示信息：账号/昵称/头像/头像色；不在这里写 token，token 走会话缓存。 */
+    public static void rememberLast(Context c, String account, String nickname, String avatar, int color) {
+        sp(c).edit()
+                .putString("last_account", account == null ? "" : account)
+                .putString("last_nickname", nickname == null ? "" : nickname)
+                .putString("last_avatar", avatar == null ? "" : avatar)
+                .putInt("last_color", color)
+                .apply();
+    }
+
+    public static String lastAccount(Context c) { return sp(c).getString("last_account", ""); }
+    public static String lastNickname(Context c) { return sp(c).getString("last_nickname", ""); }
+    public static String lastAvatar(Context c) { return sp(c).getString("last_avatar", ""); }
+    public static int lastColor(Context c) { return sp(c).getInt("last_color", 0xFF3B7BFF); }
+
+    /** 是否存在可展示的上次登录记录（有账号或昵称即可，token 另行校验）。 */
+    public static boolean hasLast(Context c) {
+        return lastAccount(c).length() > 0 || lastNickname(c).length() > 0;
+    }
+
+    /** 退出/切换时只清上次记录的展示信息；正常退出保留，便于下次展示。 */
+    public static void clearLast(Context c) {
+        sp(c).edit().remove("last_account").remove("last_nickname")
+                .remove("last_avatar").remove("last_color").apply();
     }
 
     /** 登录态失效时用记住的账号密码静默重登，成功返回 true。 */

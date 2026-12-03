@@ -303,9 +303,10 @@ public final class Ui {
                 FOLDER = 19, CAMERA = 20, PLACE = 21, REFRESH = 22, INFO_CIRCLE = 23,
                 WALLET = 24, CROWN = 25, TSHIRT = 26,
                 ALBUM = 27, BOOKMARK = 28, DOC = 29, MONEY = 30, PALETTE = 31,
-                IDCARD = 32, SCAN = 33, CHAT2 = 34, PHONE = 35;
+                IDCARD = 32, SCAN = 33, CHAT2 = 34, PHONE = 35,
+                EYE = 36, EYE_OFF = 37, CHECK = 38;
 
-        private final int type;
+        private int type;
         private int tint = 0xFF333333;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -316,6 +317,9 @@ public final class Ui {
         }
 
         public Ico tint(int color) { this.tint = color; invalidate(); return this; }
+
+        /** 切换图标类型并刷新绘制（用于密码明文/密文切换等场景）。 */
+        public Ico type(int type) { this.type = type; invalidate(); return this; }
 
         @Override protected void onDraw(Canvas canvas) {
             int w = getWidth(), h = getHeight();
@@ -658,6 +662,35 @@ public final class Ui {
                     p.setStyle(Paint.Style.FILL);
                     canvas.drawCircle(cx, cy + 6.8f * u, 1.1f * u, p);
                     p.setStyle(Paint.Style.STROKE);
+                    break;
+                }
+                case EYE: {
+                    // 可见：眼睑轮廓 + 瞳孔
+                    path.moveTo(cx - 9 * u, cy);
+                    path.quadTo(cx, cy - 7.5f * u, cx + 9 * u, cy);
+                    path.quadTo(cx, cy + 7.5f * u, cx - 9 * u, cy);
+                    canvas.drawPath(path, p);
+                    canvas.drawCircle(cx, cy, 3 * u, p);
+                    break;
+                }
+                case EYE_OFF: {
+                    // 不可见：眼睛轮廓 + 一条斜杠划掉
+                    path.moveTo(cx - 9 * u, cy);
+                    path.quadTo(cx, cy - 7.5f * u, cx + 9 * u, cy);
+                    path.quadTo(cx, cy + 7.5f * u, cx - 9 * u, cy);
+                    canvas.drawPath(path, p);
+                    canvas.drawCircle(cx, cy, 3 * u, p);
+                    path.moveTo(cx - 7.5f * u, cy - 7.5f * u);
+                    path.lineTo(cx + 7.5f * u, cy + 7.5f * u);
+                    canvas.drawPath(path, p);
+                    break;
+                }
+                case CHECK: {
+                    // 勾选对号
+                    path.moveTo(cx - 7 * u, cy - 0.5f * u);
+                    path.lineTo(cx - 2.5f * u, cy + 4.5f * u);
+                    path.lineTo(cx + 7 * u, cy - 5.5f * u);
+                    canvas.drawPath(path, p);
                     break;
                 }
                 case WALLET: {

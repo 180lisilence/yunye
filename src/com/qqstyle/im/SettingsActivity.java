@@ -514,7 +514,9 @@ public class SettingsActivity extends Activity {
                                             s.stopPoll();
                                             s.wipeAll();
                                             NotifyService.stop(SettingsActivity.this);
-                                            Api.clearSession(SettingsActivity.this);
+                                            Api.wipeSession(SettingsActivity.this);
+                                            Api.clearLast(SettingsActivity.this);
+                                            com.qqstyle.im.data.Prefs.clearCred(SettingsActivity.this);
                                             Toast.makeText(SettingsActivity.this, "账号已注销", Toast.LENGTH_LONG).show();
                                             Intent i = new Intent(SettingsActivity.this, LoginActivity.class);
                                             i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
@@ -573,6 +575,7 @@ public class SettingsActivity extends Activity {
                     @Override public void onClick(DialogInterface dlg, int which) {
                         Store.get(SettingsActivity.this).stopPoll();
                         NotifyService.stop(SettingsActivity.this);
+                        // 退出：清 token，保留加密的账号密码（供一键登录静默重登）与账号/昵称/头像展示信息
                         Api.clearSession(SettingsActivity.this);
                         Intent i = new Intent(SettingsActivity.this, LoginActivity.class);
                         i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
