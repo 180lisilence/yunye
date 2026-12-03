@@ -1,7 +1,31 @@
+# 构建产物与签名
 out/
 *.apk
+*.apk.idsig
 *.keystore
-data/
-node_modules/
 *.zip
+node_modules/
+data/
 
+# 崩溃/replay 日志
+hs_err_pid*.log
+replay_pid*.log
+
+# 本地凭据与密钥（备份副本单独管理，不入库）
+backup/
+**/.seed-pass
+**/.crashkey
+
+# 本地数据库与 WAL/SHM
+**/data/*.db
+**/data/*.db-wal
+**/data/*.db-shm
+
+# 源码暂存包与归档
+repo-stage2/
+work-archive-*.zip
+
+# 临时工作脚本与截图归档（按需）
+work/_*.py
+work/_*.json
+shots/

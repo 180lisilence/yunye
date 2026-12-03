@@ -122,7 +122,13 @@ const q = {
 const seed = () => {
   if (q.user.get('yunye')) return;
   const t = now();
-  const mk = (acc, nick, color, pass) => q.insUser.run(acc, hash(pass || '123456'), nick, color, t).lastInsertRowid;
+  // 演示账号口令：优先环境变量 SEED_PASS；未设则生成随机口令并写入仅本机可读的种子凭据文件，不再硬编码弱口令。
+  let seedPass = String(process.env.SEED_PASS || '').trim();
+  if (!seedPass) {
+    seedPass = crypto.randomBytes(12).toString('base64url');
+    try { fs.writeFileSync(path.join(DATA_DIR, '.seed-pass'), seedPass, { mode: 0o600 }); } catch (e) {}
+  }
+  const mk = (acc, nick, color) => q.insUser.run(acc, hash(seedPass), nick, color, t).lastInsertRowid;
   const yunye = mk('yunye', '云烨用户', -12815617);
   const zhang = mk('zhang', '张宇航', -8631041);
   const mama = mk('mama', '妈妈', -35789);
@@ -144,7 +150,7 @@ const seed = () => {
   send(p1, zhang, '收到，我看下代码再回你', t - 800e3);
   send(p2, mama, '晚上回来吃饭吗', t - 1200e3);
   q.setRead.run(gc, yunye, 0); q.setRead.run(p1, yunye, 0); q.setRead.run(p2, yunye, 0);
-  console.log('[seed] 已创建演示账号 yunye/zhang/mama/chenchen（密码 123456）');
+  console.log('[seed] 已创建演示账号 yunye/zhang/mama/chenchen；口令见环境变量 SEED_PASS 或 data/.seed-pass');
 };
 seed();
 
