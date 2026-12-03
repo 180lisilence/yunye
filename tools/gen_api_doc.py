@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """从 server_src.js 解析路由，生成带参数/返回/错误码的 API 文档。"""
-import re, io, sys
+import re, io, sys, os
 
-SRC = r'E:\new-address\qq8\work\server_src.js'
-OUT = r'E:\new-address\qq8\docs\API.md'
+repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+SRC = os.path.join(repo, "server", "server.js")
+OUT = os.path.join(repo, "docs", "API.md")
 
 src = io.open(SRC, encoding='utf-8').read()
 lines = src.split('\n')

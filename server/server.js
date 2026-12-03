@@ -855,7 +855,7 @@ app.post('/api/me/password', wrap((req, res) => {
   const row = q.uid.get(u.uid);
   if (row.pass !== hash(oldP)) return res.status(400).json({ error: 'bad-old', hint: '原密码不正确' });
   if (newP.length < 6) return res.status(400).json({ error: 'short', hint: '新密码至少 6 位' });
-  db.prepare('UPDATE users SET pass=? WHERE id=?').run(newP, u.uid);
+  db.prepare('UPDATE users SET pass=? WHERE id=?').run(hash(newP), u.uid);
   db.prepare('DELETE FROM sessions WHERE uid=? AND token<>?').run(u.uid, u.token);
   res.json({ ok: true });
 }));

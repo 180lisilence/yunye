@@ -1,7 +1,7 @@
 # 一条命令"推送新版本"：改版本号 -> 构建 -> 放到 update/ -> adb 推到手机 -> 重启应用
 # 用法：
-#   powershell -ExecutionPolicy Bypass -File E:\new-address\qq8\pub-update.ps1 -VersionName 1.5.0 -VersionCode 6
-#   powershell -ExecutionPolicy Bypass -File E:\new-address\qq8\pub-update.ps1 -VersionName 1.5.0 -VersionCode 6 -Note "修了 xx"
+#   powershell -ExecutionPolicy Bypass -File <本目录>\pub-update.ps1 -VersionName 1.5.0 -VersionCode 6
+#   powershell -ExecutionPolicy Bypass -File <本目录>\pub-update.ps1 -VersionName 1.5.0 -VersionCode 6 -Note "修了 xx"
 # 之后用户在手机上：设置 -> 检查更新 -> 立即更新 -> 系统界面点"继续安装"->"允许本次安装"，即完成升级，数据保留。
 
 param(
@@ -12,8 +12,9 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$root = 'E:\new-address\qq8\qqbase'
-$out  = 'E:\new-address\qq8\update'
+$repo = $PSScriptRoot
+$root = Join-Path $repo 'qqbase'
+$out  = Join-Path $repo 'update'
 $adb  = 'D:\Android\Sdk\platform-tools\adb.exe'
 $manifest = Join-Path $root 'AndroidManifest.xml'
 $build = Join-Path $root 'build.ps1'

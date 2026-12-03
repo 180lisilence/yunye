@@ -1,5 +1,6 @@
-import json, random, string, urllib.request, urllib.error, ssl, time
+import json, random, string, urllib.request, urllib.error, ssl, time, os
 
+_repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BASE = 'https://lizyi.asia/yunye/api'
 CTX = ssl.create_default_context(); CTX.check_hostname = False; CTX.verify_mode = ssl.CERT_NONE
 
@@ -119,4 +120,4 @@ ok = sum(1 for x in results if x['pass'])
 print(json.dumps({'total': len(results), 'pass': ok, 'fail': len(results) - ok, 'accounts': [acA, acB, acC]}, ensure_ascii=False))
 for x in results:
     print(('PASS ' if x['pass'] else 'FAIL ') + x['case'] + ' | ' + x['detail'])
-open(r'E:\new-address\qq8\work\authz_result.json', 'w', encoding='utf-8').write(json.dumps({'summary': {'total': len(results), 'pass': ok}, 'items': results}, ensure_ascii=False, indent=1))
+open(os.path.join(_repo, 'work', 'authz_result.json'), 'w', encoding='utf-8').write(json.dumps({'summary': {'total': len(results), 'pass': ok}, 'items': results}, ensure_ascii=False, indent=1))

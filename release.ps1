@@ -8,7 +8,8 @@ param(
   [switch]$NoPush
 )
 $ErrorActionPreference = 'Continue'
-$root = 'E:\new-address\qq8\qqbase'
+$root = $PSScriptRoot
+$repo = Split-Path $root -Parent
 $manifest = Join-Path $root 'AndroidManifest.xml'
 $adb = 'D:\Android\Sdk\platform-tools\adb.exe'
 $dev = 'A2LV6R1A11001684'
@@ -35,6 +36,6 @@ if (-not $SkipDevice) {
 }
 
 # 4) 上传 APK + version.json + 源码包，5) 推 GitHub
-& $py 'E:\new-address\qq8\work\release.py' $VersionName $VersionCode $Note $(if($NoPush){'0'}else{'1'}) $AppNo $MinCode
+& $py (Join-Path $repo 'work\release.py') $VersionName $VersionCode $Note $(if($NoPush){'0'}else{'1'}) $AppNo $MinCode
 if ($LASTEXITCODE -ne 0) { throw '发布脚本失败' }
 Write-Host "[5/5] done"
