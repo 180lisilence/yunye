@@ -12,8 +12,9 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$repo = $PSScriptRoot
-$root = Join-Path $repo 'qqbase'
+$tools = $PSScriptRoot
+$root = Split-Path $tools -Parent   # qqbase/
+$repo = Split-Path $root -Parent    # 工程根
 $out  = Join-Path $repo 'update'
 $adb  = 'D:\Android\Sdk\platform-tools\adb.exe'
 $manifest = Join-Path $root 'AndroidManifest.xml'
