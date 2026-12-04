@@ -77,10 +77,9 @@ public class LoginActivity extends Activity {
         formGroup.addView(account, ap);
 
         password = field("请输入密码", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        attachEye(password);
         LinearLayout.LayoutParams pp = Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 54));
         pp.topMargin = Ui.dp(this, 10);
-        formGroup.addView(password, pp);
+        attachEye(password, formGroup, pp);
 
         // 协议勾选：默认不勾，未勾选不允许登录/注册
         agree = new CheckBox(this);
@@ -229,7 +228,7 @@ public class LoginActivity extends Activity {
     }
 
     /** 密码框右侧小眼睛：明文/密文切换。 */
-    private void attachEye(final EditText pwd) {
+    private void attachEye(final EditText pwd, LinearLayout parent, LinearLayout.LayoutParams wrapLp) {
         eye = new Ui.Ico(this, Ui.Ico.EYE_OFF, Ui.dp(this, 22));
         eye.tint(Ui.TEXT_HINT);
         eye.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
@@ -255,13 +254,8 @@ public class LoginActivity extends Activity {
         LinearLayout.LayoutParams ew = Ui.lpw(1);
         wrap.addView(pwd, ew);
         wrap.addView(eye, Ui.lp(Ui.dp(this, 36), Ui.dp(this, 36)));
-        // 用外层替换密码框在父容器里的位置（调用方先 addView(password)）
-        ViewGroup parent = (ViewGroup) pwd.getParent();
-        if (parent != null) {
-            int idx = parent.indexOfChild(pwd);
-            parent.removeView(pwd);
-            parent.addView(wrap, idx, pwd.getLayoutParams());
-        }
+        // 外层框整体挂到父容器，避免密码框被重复挂载形成父子环
+        parent.addView(wrap, wrapLp);
     }
 
     /* ---------------- 上次登录卡片 ---------------- */
@@ -479,10 +473,9 @@ public class LoginActivity extends Activity {
         final EditText acc = field("账号（字母/数字）", InputType.TYPE_CLASS_TEXT);
         final EditText nick = field("昵称", InputType.TYPE_CLASS_TEXT);
         final EditText pwd = field("密码（至少 6 位）", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        attachEye(pwd);
         box.addView(acc, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
         box.addView(nick, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
-        box.addView(pwd, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
+        attachEye(pwd, box, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)));
 
         // 注册弹窗协议勾选，默认不勾
         final CheckBox regAgree = new CheckBox(this);
