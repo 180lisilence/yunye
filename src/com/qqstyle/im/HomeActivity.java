@@ -1183,9 +1183,9 @@ public class HomeActivity extends Activity implements Store.Listener {
             card.addView(t, tp);
         }
 
-        String img = m.optString("img", "");
+        String img = cleanImg(m.optString("img", ""));
         org.json.JSONArray imgs = m.optJSONArray("imgs");
-        if (img.length() == 0 && imgs != null && imgs.length() > 0) img = imgs.optString(0, "");
+        if (img.length() == 0 && imgs != null && imgs.length() > 0) img = cleanImg(imgs.optString(0, ""));
         if (img.length() > 0) {
             final android.widget.ImageView iv = new android.widget.ImageView(this);
             iv.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
@@ -1198,9 +1198,11 @@ public class HomeActivity extends Activity implements Store.Listener {
             new Thread(new Runnable() {
                 @Override public void run() {
                     final android.graphics.Bitmap bmp = MediaUtil.loadImage(url, 300);
-                    if (bmp == null) return;
                     runOnUiThread(new Runnable() {
-                        @Override public void run() { iv.setImageBitmap(bmp); }
+                        @Override public void run() {
+                            if (bmp == null) { card.removeView(iv); return; }
+                            iv.setImageBitmap(bmp);
+                        }
                     });
                 }
             }, "yunye-feedimg").start();
@@ -1227,6 +1229,14 @@ public class HomeActivity extends Activity implements Store.Listener {
         if (d < 86400_000L) return (d / 3600_000L) + " 小时前";
         if (d < 172800_000L) return "昨天";
         return new java.text.SimpleDateFormat("MM-dd", java.util.Locale.CHINA).format(new java.util.Date(at));
+    }
+
+    /** 规范化动态图片地址：剔除 JSON null 被 optString 转成的 "null"/"undefined" 与空白，避免无图动态挂出空白占位框。 */
+    private static String cleanImg(String s) {
+        if (s == null) return "";
+        s = s.trim();
+        if (s.length() == 0 || "null".equalsIgnoreCase(s) || "undefined".equalsIgnoreCase(s)) return "";
+        return s;
     }
 
     /** 打开动态；compose=true 直接弹出发布框。 */
