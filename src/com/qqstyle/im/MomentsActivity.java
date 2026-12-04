@@ -143,13 +143,13 @@ public class MomentsActivity extends Activity {
             t.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 6));
             c.addView(t);
         }
-        String img = m.optString("img", "");
+        String img = cleanImg(m.optString("img", ""));
         JSONArray imgs = m.optJSONArray("imgs");
         List<String> urls = new ArrayList<String>();
         if (imgs != null) {
             for (int i = 0; i < imgs.length(); i++) {
-                String s = imgs.optString(i, "");
-                if (s != null && s.length() > 0) urls.add(s);
+                String s = cleanImg(imgs.optString(i, ""));
+                if (s.length() > 0) urls.add(s);
             }
         }
         if (urls.isEmpty() && img.length() > 0) urls.add(img);
@@ -171,9 +171,9 @@ public class MomentsActivity extends Activity {
             new Thread(new Runnable() {
                 @Override public void run() {
                     final android.graphics.Bitmap bmp = MediaUtil.loadImage(url, 500);
-                    if (bmp == null) return;
                     ui.post(new Runnable() {
                         @Override public void run() {
+                            if (bmp == null) { c.removeView(iv); return; }
                             iv.setImageBitmap(bmp);
                             int w = bmp.getWidth();
                             int vw = Ui.dp(MomentsActivity.this, 200);
@@ -320,9 +320,11 @@ public class MomentsActivity extends Activity {
                 new Thread(new Runnable() {
                     @Override public void run() {
                         final android.graphics.Bitmap bmp = MediaUtil.loadImage(url, 240);
-                        if (bmp == null) return;
                         ui.post(new Runnable() {
-                            @Override public void run() { iv.setImageBitmap(bmp); }
+                            @Override public void run() {
+                                if (bmp == null) { row.removeView(iv); return; }
+                                iv.setImageBitmap(bmp);
+                            }
                         });
                     }
                 }, "yunye-grid").start();
@@ -331,6 +333,14 @@ public class MomentsActivity extends Activity {
             grid.addView(row);
         }
         return grid;
+    }
+
+    /** 规范化动态图片地址：剔除 JSON null 被 optString 转成的 "null"/"undefined" 与空白，避免无图动态挂出空白占位框。 */
+    private static String cleanImg(String s) {
+        if (s == null) return "";
+        s = s.trim();
+        if (s.length() == 0 || "null".equalsIgnoreCase(s) || "undefined".equalsIgnoreCase(s)) return "";
+        return s;
     }
 
     private void showComments(final long mid) {
