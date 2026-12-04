@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>云烨 · 自建即时通讯客户端</title>
+<meta name="description" content="云烨是一款自建即时通讯客户端，服务端 Node + SQLite，支持多设备登录、图片/文件/语音、群聊、动态与主题。">
+<style>
+:root{
+  --bg:#0e0f12; --card:#17181d; --line:#26272e; --text:#e9eaef; --sub:#9aa0ab;
+  --brand:#3b7bff; --brand2:#12b7f5; --radius:16px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  line-height:1.65; -webkit-font-smoothing:antialiased;
+}
+a{color:inherit;text-decoration:none}
+.wrap{max-width:1040px;margin:0 auto;padding:0 24px}
+
+header{padding:22px 0;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:19px;letter-spacing:.5px}
+.logo{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,var(--brand),var(--brand2));
+  display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800}
+nav{display:flex;gap:22px;font-size:14px;color:var(--sub)}
+nav a:hover{color:var(--text)}
+
+.hero{padding:64px 0 40px;text-align:center}
+.hero h1{font-size:42px;line-height:1.25;letter-spacing:-.5px;margin-bottom:18px}
+.hero h1 span{background:linear-gradient(100deg,var(--brand),var(--brand2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{color:var(--sub);font-size:16px;max-width:620px;margin:0 auto 30px}
+.cta{display:inline-flex;align-items:center;gap:26px;flex-wrap:wrap;justify-content:center}
+.btn{
+  display:inline-flex;align-items:center;gap:10px;padding:14px 26px;border-radius:12px;
+  background:linear-gradient(135deg,var(--brand),#2f6ef0);color:#fff;font-weight:600;font-size:15px;
+  box-shadow:0 8px 24px rgba(59,123,255,.28);transition:transform .15s ease,box-shadow .15s ease;
+}
+.btn:hover{transform:translateY(-1px);box-shadow:0 12px 28px rgba(59,123,255,.36)}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text);box-shadow:none}
+.btn.ghost:hover{border-color:#3a3d47}
+.meta{color:var(--sub);font-size:13px;margin-top:14px}
+
+section{padding:56px 0}
+h2{font-size:24px;margin-bottom:8px}
+.section-sub{color:var(--sub);font-size:14px;margin-bottom:28px}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px}
+.card h3{font-size:15px;margin-bottom:8px}
+.card p{color:var(--sub);font-size:13.5px}
+.icon{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;
+  margin-bottom:14px;font-size:16px;background:rgba(59,123,255,.14);color:#7ea6ff}
+
+.changelog{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.shots{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.shots figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:10px}
+.shots img{width:100%;display:block;border-radius:10px}
+.shots figcaption{color:var(--sub);font-size:12.5px;text-align:center;padding-top:8px}
+.rowlist .row{display:flex;justify-content:space-between;gap:16px;padding:16px 22px;border-top:1px solid var(--line);font-size:14px}
+.rowlist .row:first-child{border-top:0}
+.rowlist .row span:last-child{color:var(--sub);text-align:right;flex:1}
+
+footer{border-top:1px solid var(--line);padding:26px 0 46px;color:var(--sub);font-size:13px;text-align:center}
+footer a{color:var(--sub)}
+footer a:hover{color:var(--text)}
+
+@media (max-width:640px){
+  .hero{padding:40px 0 28px}
+  .hero h1{font-size:29px}
+  nav{display:none}
+  .rowlist .row{flex-direction:column;gap:4px;text-align:left}
+  .rowlist .row span:last-child{text-align:left}
+  .shots{grid-template-columns:repeat(2,1fr)}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><div class="logo">云</div>云烨</div>
+    <nav>
+      <a href="#shots">实拍</a>
+      <a href="#features">功能</a>
+      <a href="#download">下载</a>
+      <a href="#changelog">更新记录</a>
+      <a href="#legal">协议与隐私</a>
+      <a href="https://github.com/180lisilence/yunye" target="_blank" rel="noopener">源码</a>
+    </nav>
+  </header>
+
+  <main class="hero">
+    <h1>自己的聊天，<br><span>跑在自己的服务器上</span></h1>
+    <p>云烨是一款自建即时通讯客户端。消息、文件、动态全部存在自己的服务器，没有第三方托管，也没有多余的推荐。</p>
+    <div class="cta">
+      <a class="btn" id="dl" href="https://github.com/180lisilence/yunye/releases/download/v2.10.3/YunYe-2.10.3.apk">下载 Android 版 v2.10.3</a>
+      <a class="btn ghost" href="#features">看看功能</a>
+    </div>
+    <div class="meta" id="verline">正在读取版本信息…</div>
+  </main>
+
+  <section id="shots">
+    <h2>真机实拍</h2>
+    <div class="section-sub">真机截图，非设计稿</div>
+    <div class="shots">
+      <figure><img src="shots/home.jpg" alt="会话列表" loading="lazy"><figcaption>会话列表 · 未读与置顶</figcaption></figure>
+      <figure><img src="shots/chat.jpg" alt="聊天页" loading="lazy"><figcaption>聊天页 · 已读回执与输入面板</figcaption></figure>
+      <figure><img src="shots/mine.jpg" alt="我的抽屉" loading="lazy"><figcaption>我的 · 左侧半屏抽屉</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="features">
+    <h2>功能</h2>
+    <div class="section-sub">都做完了，不是占位</div>
+    <div class="grid">
+      <div class="card"><div class="icon">💬</div><h3>消息链路</h3><p>文本、表情、图片、文件与语音；发送进度实时可见，失败可点击重发，断网与杀进程都不丢。支持 5 分钟内撤回、引用回复、多选转发。</p></div>
+      <div class="card"><div class="icon">👥</div><h3>群聊</h3><p>建群、邀请、踢人、改群名、群公告、群文件与群相册，成员可禁言；已读回执精确到人。</p></div>
+      <div class="card"><div class="icon">🧧</div><h3>红包与零钱</h3><p>单聊群聊都能发红包，群红包拼手速；转账走站内零钱，对方点卡片收款，钱包里能看收支明细。</p></div>
+      <div class="card"><div class="icon">🖼️</div><h3>动态</h3><p>一次最多九张图，自动九宫格；支持点赞与评论。</p></div>
+      <div class="card"><div class="icon">🌙</div><h3>深色与主题</h3><p>深色模式三态：关闭 / 开启 / 跟随系统；整套配色独立不是反色，主题色可切换，还能导入外部主题包。</p></div>
+      <div class="card"><div class="icon">🔐</div><h3>账号安全</h3><p>凭据用 AndroidKeyStore 加密存储，登录失效自动静默重登，多设备可查看并踢下线。</p></div>
+      <div class="card"><div class="icon">⚙️</div><h3>运维友好</h3><p>崩溃自动上报、审核面板带鉴权；更新包带 sha256 校验，下载失败可续传；设置里可一键清理缓存。</p></div>
+    </div>
+  </section>
+
+  <section id="download">
+    <h2>下载</h2>
+    <div class="section-sub">Android 7.0 及以上（minSdk 24）</div>
+    <div class="grid">
+      <div class="card">
+        <h3>直下安装包</h3>
+        <p>原始 APK，用浏览器或文件管理器安装。签名固定，可直接覆盖升级。</p>
+        <div class="meta" id="verline2">v2.10.3 · 624547 B</div>
+      </div>
+      <div class="card">
+        <h3>用应用市场更新</h3>
+        <p>装了我们自己的应用市场后，可以在里面一键检测并更新全部自研应用。</p>
+        <div class="meta">编号 8 · com.qqstyle.im</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="changelog">
+    <h2>更新记录</h2>
+    <div class="section-sub">自动读取源码仓库的 GitHub Releases 说明</div>
+    <div class="changelog rowlist" id="cl-list">
+      <div class="row" id="cl-loading"><span>加载中</span><span>正在从 GitHub Releases 读取更新记录…</span></div>
+    </div>
+  </section>
+
+  <section id="legal">
+    <h2>协议与隐私</h2>
+    <div class="section-sub">完整用户协议与隐私政策在客户端内「设置 → 关于 / 协议」可离线查看</div>
+    <div class="grid">
+      <div class="card">
+        <h3>我们处理哪些信息</h3>
+        <p>仅保存登录识别所需的云烨号、昵称、头像色值，以及你与对方之间投递的文本、图片、文件、语音、动态与评论；密码以加盐哈希存储，服务器不保存明文。不接广告或统计类第三方 SDK，不做用户画像。</p>
+      </div>
+      <div class="card">
+        <h3>数据存在哪里</h3>
+        <p>全部存放在运营者自有服务器，HTTPS 加密传输；本机另存一份聊天记录用于离线浏览。站内红包/转账仅为娱乐积分记账，不涉及真实资金，不可充值、不可提现。</p>
+      </div>
+      <div class="card">
+        <h3>如何注销账号</h3>
+        <p>在客户端「设置 → 账号安全 → 注销账号」处输入密码二次确认即可注销；事务内清空该账号的会话、消息、好友、群成员、动态、收藏、钱包与登录设备记录。备份在轮换期（14 天）内可能短暂留存，到期自动清除。</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<footer>
+  <div class="wrap">
+    云烨 · 自建即时通讯项目 &nbsp;|&nbsp;
+    <a href="#legal">协议与隐私</a> &nbsp;|&nbsp;
+    <a href="https://github.com/180lisilence/yunye" target="_blank" rel="noopener">GitHub</a>
+  </div>
+</footer>
+
+<script>
+/* 最新版本：直接读 GitHub Releases 最新资产；失败保留页面内置 v2.10.3 兜底直链 */
+(function () {
+  var FALLBACK = {
+    versionName: "2.10.3", versionCode: 58, size: 624547,
+    url: "https://github.com/180lisilence/yunye/releases/download/v2.10.3/YunYe-2.10.3.apk"
+  };
+  function fmtSize(n) { return n ? (n / 1024 / 1024).toFixed(1) + " MB" : ""; }
+  function apply(v) {
+    var a = document.getElementById("dl");
+    a.href = v.url;
+    a.textContent = "下载 Android 版 v" + v.versionName;
+    document.getElementById("verline").textContent =
+      "当前版本 v" + v.versionName + " · versionCode " + v.versionCode + " · " + fmtSize(v.size);
+    document.getElementById("verline2").textContent =
+      "v" + v.versionName + " · " + v.size + " B";
+  }
+  apply(FALLBACK);
+  fetch("https://api.github.com/repos/180lisilence/yunye/releases?per_page=1", {cache: "no-store"})
+    .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+    .then(function (rel) {
+      if (!rel || !rel.length) return;
+      var assets = rel[0].assets || [];
+      if (!assets.length) return;
+      var a = assets[0];
+      var tag = (rel[0].tag_name || "").replace(/^v/, "");
+      apply({
+        versionName: tag, versionCode: 0, size: a.size, url: a.browser_download_url
+      });
+    })
+    .catch(function () { /* 保留兜底版本 */ });
+})();
+
+/* 更新记录：只展示有真实更新说明的版本 */
+(function () {
+  var list = document.getElementById("cl-list");
+  var API = "https://api.github.com/repos/180lisilence/yunye/releases?per_page=30";
+  function row(tag, text) {
+    var d = document.createElement("div");
+    d.className = "row";
+    var a = document.createElement("span");
+    a.textContent = tag;
+    var b = document.createElement("span");
+    b.textContent = text;
+    d.appendChild(a);
+    d.appendChild(b);
+    return d;
+  }
+  fetch(API, {cache: "no-store"})
+    .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+    .then(function (payload) {
+      var items = [];
+      var archiveCount = 0;
+      payload.forEach(function (rel) {
+        var tag = (rel.tag_name || "").replace(/^v/, "");
+        var body = (rel.body || "").trim();
+        if (!tag) return;
+        if (!body) { archiveCount++; return; }
+        items.push({tag: tag, text: body.replace(/\s+/g, " ")});
+      });
+      if (!items.length) throw new Error("no rows");
+      list.innerHTML = "";
+      items.forEach(function (it) {
+        var text = it.text;
+        if (text.length > 220) text = text.slice(0, 216) + "…";
+        list.appendChild(row(it.tag, text));
+      });
+      if (archiveCount > 0) {
+        list.appendChild(row("更早", "以下 " + archiveCount + " 个版本为归档安装包，没有单独的更新说明"));
+      }
+    })
+    .catch(function () {
+      list.innerHTML = '<div class="row"><span>提示</span><span>更新记录暂时读取失败，' +
+        '完整版本列表见源码仓库 Releases</span></div>';
+    });
+})();
+</script>
+</body>
+</html>
