@@ -14,7 +14,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.qqstyle.im.data.Api;
-import com.qqstyle.im.data.Demo;
 import com.qqstyle.im.data.MediaUtil;
 import com.qqstyle.im.data.Store;
 import com.qqstyle.im.ui.Pinyin;
@@ -486,12 +485,12 @@ public class HomeActivity extends Activity implements Store.Listener {
         else select(0);
     }
 
-    /** 每次冷启动进入首页弹一次欢迎语；进程内只弹一次，切页/回前台不再重复。 */
-    private static boolean welcomeShown = false;
-
+    /** 欢迎语按版本持久化：同一版本首次进首页弹一次，冷启动/回前台不再重复；升级到新版本再弹一次。 */
     private void showWelcomeOnce() {
-        if (welcomeShown) return;
-        welcomeShown = true;
+        android.content.SharedPreferences sp = getSharedPreferences("yunye_welcome", MODE_PRIVATE);
+        String curVer = Updater.currentVersion(this);
+        if (curVer != null && curVer.equals(sp.getString("version", ""))) return;
+        sp.edit().putString("version", curVer == null ? "" : curVer).apply();
         int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
         String hello = hour < 6 ? "夜深了" : hour < 11 ? "早上好" : hour < 14 ? "中午好"
                 : hour < 18 ? "下午好" : "晚上好";
