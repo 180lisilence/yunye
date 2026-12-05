@@ -303,7 +303,7 @@ public class GroupActivity extends Activity {
                     if (mem != null) for (int i = 0; i < mem.length(); i++) inGroup.add(Long.valueOf(mem.getJSONObject(i).optLong("id")));
                     final List<Long> ids = new ArrayList<Long>();
                     final List<String> names = new ArrayList<String>();
-                    for (int i = 0; i < fs.length(); i++) {
+                    if (fs != null) for (int i = 0; i < fs.length(); i++) {
                         JSONObject f = fs.getJSONObject(i);
                         if (inGroup.contains(Long.valueOf(f.optLong("id")))) continue;
                         ids.add(Long.valueOf(f.optLong("id")));
@@ -412,7 +412,7 @@ public class GroupActivity extends Activity {
                 final List<String> names = new ArrayList<String>();
                 try {
                     JSONArray arr = Api.groupMedia(GroupActivity.this, conv, kind);
-                    for (int i = 0; i < arr.length(); i++) {
+                    if (arr != null) for (int i = 0; i < arr.length(); i++) {
                         JSONObject o = arr.getJSONObject(i);
                         urls.add(o.optString("url"));
                         names.add((kind.equals("image") ? "图片 " : "") + o.optString("name") + "  "
