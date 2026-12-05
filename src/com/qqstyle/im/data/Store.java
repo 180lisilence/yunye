@@ -112,6 +112,10 @@ public final class Store {
     private volatile long activeConv = 0;
     private volatile long pollSince = 0;
     private Thread pollThread;
+    private volatile WsClient ws;
+    /** 已投递消息 id 去重：WS 与轮询双通道、断线补发可能重叠，避免重复加未读/重复通知。 */
+    private final java.util.Set<Long> seenIds = java.util.Collections.newSetFromMap(
+            new java.util.concurrent.ConcurrentHashMap<Long, Boolean>());
 
     private Store(Context c) { ctx = c.getApplicationContext(); db = Db.get(ctx); }
 
@@ -233,6 +237,7 @@ public final class Store {
             @Override public void run() {
                 syncNow();
                 startPoll();
+                startWs();
             }
         }, "yunye-boot").start();
     }
@@ -273,13 +278,51 @@ public final class Store {
         pollThread.start();
     }
 
-    public synchronized void stopPoll() { polling = false; }
+    public synchronized void stopPoll() { polling = false; stopWs(); }
+
+    /* ---------------- WebSocket 长连接 ---------------- */
+
+    private synchronized void startWs() {
+        if (ws != null || !Api.loggedIn(ctx)) return;
+        ws = new WsClient(ctx, pollSince, new WsClient.Receiver() {
+            @Override public void onOpen() {
+                // WS 接管实时推送：暂停长轮询兜底，避免双通道重复下发同一批消息
+                polling = false;
+            }
+
+            @Override public void onMessages(List<Msg> msgs) {
+                if (msgs == null || msgs.isEmpty()) return;
+                applyIncoming(msgs);
+                for (Msg m : msgs) if (m.id > pollSince) pollSince = m.id;
+                if (ws != null) ws.setSince(pollSince);
+            }
+
+            @Override public void onClosed(String reason) {
+                if ("auth".equals(reason)) {
+                    // 鉴权被踢（4001）：走现有登录态失效流程，不再重连
+                    authLost = true;
+                    stopPoll();
+                    notifyError(AUTH_LOST + "|session-not-found|" + (Api.hasCred(ctx) ? "1" : "0"));
+                    return;
+                }
+                // 普通断线：恢复长轮询兜底，WS 后台继续退避重连
+                startPoll();
+            }
+        });
+        ws.start();
+    }
+
+    private synchronized void stopWs() {
+        if (ws != null) { ws.stop(); ws = null; }
+    }
 
     /** 新消息落库并刷新会话行。 */
     private void applyIncoming(List<Msg> got) {
         final List<Msg> visible = new ArrayList<Msg>();
         synchronized (convs) {
             for (Msg m : got) {
+                // 双通道/补发重叠：同一条消息只落一次，避免重复累加未读与通知
+                if (m.id > 0 && !seenIds.add(m.id)) continue;
                 db.insertMsg(m);
                 Conv c = null;
                 for (Conv x : convs) if (x.id == m.conv) { c = x; break; }
@@ -307,6 +350,7 @@ public final class Store {
                 }
             });
         }
+        if (seenIds.size() > 2000) seenIds.clear();
         notifyConvs();
         final List<Msg> deliver = new ArrayList<Msg>(visible);
         ui.post(new Runnable() {
@@ -473,6 +517,7 @@ public final class Store {
     public void wipeAll() {
         db.wipeAll();
         synchronized (convs) { convs.clear(); }
+        seenIds.clear();
         notifyConvs();
     }
 
