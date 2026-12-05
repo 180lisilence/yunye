@@ -76,9 +76,19 @@ public final class Api {
     private static String tokCache = "";
 
     public static String token(Context c) {
-        String t = sp(c).getString("token", "");
-        tokCache = t;
-        return t;
+        String enc = sp(c).getString("tokenE", "");
+        if (enc.length() > 0) {
+            String t = Secure.decrypt(c, enc);
+            if (t.length() > 0) { tokCache = t; return t; }
+        }
+        // 兼容旧版本明文 token：读到后迁移为加密存储
+        String legacy = sp(c).getString("token", "");
+        if (legacy.length() > 0) {
+            String e = Secure.encrypt(c, legacy);
+            if (e != null) sp(c).edit().putString("tokenE", e).remove("token").apply();
+        }
+        tokCache = legacy;
+        return legacy;
     }
 
     public static long uid(Context c) {
@@ -109,11 +119,13 @@ public final class Api {
         return c.getSharedPreferences("yunye", Context.MODE_PRIVATE);
     }
 
-    public static void saveSession(Context c, String token, JSONObject user) throws JSONException {
+    public static void saveSession(Context c, String token, JSONObject user) {
         SharedPreferences.Editor e = sp(c).edit();
-        e.putString("token", token);
-        e.putLong("uid", user.getLong("id"));
-        e.putString("nickname", user.getString("nickname"));
+        String enc = Secure.encrypt(c, token);
+        if (enc != null) { e.putString("tokenE", enc); e.remove("token"); }
+        else e.putString("token", token);
+        e.putLong("uid", user.optLong("id", 0));
+        e.putString("nickname", user.optString("nickname", "云烨用户"));
         e.putString("account", user.optString("account"));
         e.putInt("color", user.optInt("color", 0xFF3B7BFF));
         e.putString("avatar", user.optString("avatar", ""));
@@ -125,7 +137,7 @@ public final class Api {
      * 下次回到登录页仍可显示「上次登录的账号」供一键登录。
      */
     public static void clearSession(Context c) {
-        sp(c).edit().remove("token").remove("uid").apply();
+        sp(c).edit().remove("tokenE").remove("token").remove("uid").apply();
     }
 
     /** 完全清除本地资料（注销账号/彻底切换时用）：会话与展示信息一并清空。 */
@@ -167,7 +179,7 @@ public final class Api {
         if (a.length() == 0 || p.length() == 0) return false;
         try {
             JSONObject o = login(a, p);
-            saveSession(c, o.getString("token"), o.getJSONObject("user"));
+            saveSession(c, o.optString("token"), o.optJSONObject("user"));
             return true;
         } catch (Exception e) {
             return false;
@@ -298,21 +310,50 @@ public final class Api {
     }
 
     public static JSONObject me(Context c) throws IOException, JSONException {
-        return get("me", token(c)).getJSONObject("user");
+        return get("me", token(c)).optJSONObject("user");
     }
 
     /* ---------------- 媒体与好友/群（1.9.0） ---------------- */
+
+    /** 从当前基址推导站点 origin，避免媒体链接硬编码主域名。 */
+    private static String currentOrigin() {
+        for (String b : bases()) {
+            if (b != null && b.startsWith("http")) {
+                int i = b.indexOf("/yunye/api/");
+                return i > 0 ? b.substring(0, i) : b;
+            }
+        }
+        return "https://lizyi.asia";
+    }
+
+    /** 由 API 基址推导 WebSocket 地址：https→wss、http→ws，路径 /yunye/ws，带 token 与 since 游标。 */
+    public static String[] wsUrls(Context c, long since) {
+        List<String> out = new ArrayList<String>();
+        String t = token(c);
+        for (String b : bases()) {
+            if (b == null || !b.startsWith("http")) continue;
+            int i = b.indexOf("/yunye/api/");
+            if (i <= 0) continue;
+            String origin = b.substring(0, i);
+            boolean secure = origin.startsWith("https://");
+            String rest = secure ? origin.substring(8) : origin.substring(7);
+            String scheme = secure ? "wss://" : "ws://";
+            out.add(scheme + rest + "/yunye/ws?token=" + enc(t) + "&since=" + since);
+        }
+        return out.toArray(new String[0]);
+    }
 
     /** 媒体相对路径（/yunye/files/x.png）转可访问绝对地址：改走带鉴权的 /api/file，防止裸链直取。 */
     public static String absUrl(String path) {
         if (path == null || path.length() == 0) return "";
         if (path.startsWith("http")) return path;
+        String origin = currentOrigin();
         String fn = path.startsWith("/yunye/files/") ? path.substring("/yunye/files/".length()) : null;
         if (fn != null) {
             String t = tokCache.length() > 0 ? tokCache : "";
-            return "https://lizyi.asia/yunye/api/file/" + enc(fn) + (t.length() > 0 ? "?t=" + enc(t) : "");
+            return origin + "/yunye/api/file/" + enc(fn) + (t.length() > 0 ? "?t=" + enc(t) : "");
         }
-        return "https://lizyi.asia" + path;
+        return origin + path;
     }
 
     public static JSONObject sendMedia(Context c, long conv, String kind, String body,
