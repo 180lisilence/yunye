@@ -60,8 +60,49 @@ addCol('convs', 'announce', 'TEXT');
 db.exec(`CREATE TABLE IF NOT EXISTS friendships(
   a INTEGER NOT NULL, b INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
   created_at INTEGER NOT NULL, PRIMARY KEY(a,b));`);
-const hash = (p) => crypto.createHash('sha256').update('yunye:' + p).digest('hex');
+/* 密码哈希：新口令用 scrypt 加盐（格式 scrypt$salt$hash）；旧口令为单轮 sha256，
+   登录/改密/注销校验通过后自动升级为 scrypt 落库（平滑迁移）。 */
+const SCRYPT_OPTS = { N: 16384, r: 8, p: 1, keylen: 32 };
+const hashSha256 = (p) => crypto.createHash('sha256').update('yunye:' + p).digest('hex');
+const hashPassword = (p) => {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const h = crypto.scryptSync(String(p), salt, SCRYPT_OPTS.keylen, SCRYPT_OPTS).toString('hex');
+  return `scrypt$${salt}$${h}`;
+};
+const verifyPassword = (p, stored) => {
+  if (!stored) return false;
+  if (stored.startsWith('scrypt$')) {
+    const [, salt, h] = stored.split('$');
+    if (!salt || !h) return false;
+    const expect = crypto.scryptSync(String(p), salt, SCRYPT_OPTS.keylen, SCRYPT_OPTS).toString('hex');
+    return crypto.timingSafeEqual(Buffer.from(h, 'hex'), Buffer.from(expect, 'hex'));
+  }
+  return crypto.timingSafeEqual(Buffer.from(stored, 'hex'), Buffer.from(hashSha256(p), 'hex'));
+};
+/** 校验旧哈希并在通过时把口令升级为 scrypt。 */
+const checkAndUpgrade = (row, p) => {
+  if (!verifyPassword(p, row.pass)) return false;
+  if (!row.pass.startsWith('scrypt$')) {
+    try { db.prepare('UPDATE users SET pass=? WHERE id=?').run(hashPassword(p), row.id); } catch (e) {}
+  }
+  return true;
+};
 const token = () => crypto.randomBytes(24).toString('hex');
+
+/** 口令强度：≥6 位且同时含字母与数字。 */
+const strongPassword = (p) => typeof p === 'string' && p.length >= 6 && p.length <= 64
+  && /[A-Za-z]/.test(p) && /[0-9]/.test(p);
+/** 账号白名单：字母/数字/下划线，2-20 位。 */
+const validAccount = (a) => /^[A-Za-z0-9_]{2,20}$/.test(a);
+/** LIKE 通配符转义：% _ \ 需转义，配合 ESCAPE '\'。 */
+const escLike = (s) => String(s == null ? '' : s).replace(/[\\%_]/g, (c) => '\\' + c);
+/** 媒体链接仅限本站相对路径（/yunye/…），拒绝任意 http(s) 外链。 */
+const isOwnMedia = (url) => {
+  const s = String(url || '').trim();
+  if (!s) return true;
+  if (/^https?:\/\//i.test(s)) return false;
+  return s.startsWith('/yunye/') || s.startsWith('/api/file/');
+};
 /* 登录设备名：客户端在 login/register 里带 device，落进 sessions.dev 供设备管理页展示 */
 const saveDev = (tk, req) => {
   const dev = String((req.body && req.body.device) || '').trim().slice(0, 48);
@@ -79,8 +120,13 @@ const hitLimit = (key, max, winMs) => {
   if (rlBuckets.size > 20000) rlBuckets.clear();
   return b.n > max;
 };
-const clientIp = (req) => String(req.headers['x-forwarded-for'] || (req.socket && req.socket.remoteAddress) || '')
-  .split(',')[0].trim();
+const clientIp = (req) => {
+  // 优先反代注入的真实 IP；XFF 取最靠近服务器的一段（末段），避免首段被客户端伪造
+  const real = String(req.headers['x-real-ip'] || '').trim();
+  if (real) return real;
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean);
+  return xff.length ? xff[xff.length - 1] : String((req.socket && req.socket.remoteAddress) || '');
+};
 const tooMany = (res, retrySec) => res.status(429).json({ error: 'rate-limit', hint: '操作过于频繁，请稍后再试', retry: retrySec });
 
 /* 会话有效期：180 天未活跃即失效；每小时清一次过期会话与陈旧「正在输入」 */
@@ -102,7 +148,7 @@ const q = {
   unread: db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.conv=? AND m.id > ?
      AND m.sender <> ?`),
   atMe: db.prepare(`SELECT COUNT(*) AS n FROM messages m WHERE m.conv=? AND m.id > ?
-     AND m.sender <> ? AND m.kind='text' AND m.body LIKE ?`),
+     AND m.sender <> ? AND m.kind='text' AND m.body LIKE ? ESCAPE '\\'`),
   getRead: db.prepare('SELECT last_id FROM reads WHERE conv=? AND uid=?'),
   setRead: db.prepare(`INSERT INTO reads(conv,uid,last_id) VALUES(?,?,?)
      ON CONFLICT(conv,uid) DO UPDATE SET last_id=MAX(last_id, excluded.last_id)`),
@@ -112,7 +158,7 @@ const q = {
   msgById: db.prepare('SELECT * FROM messages WHERE id=?'),
   findDirect: db.prepare(`SELECT c.id FROM convs c JOIN conv_members a ON a.conv=c.id AND a.uid=?
      JOIN conv_members b ON b.conv=c.id AND b.uid=? WHERE c.type='p2p' LIMIT 1`),
-  searchUser: db.prepare('SELECT id,account,nickname,color FROM users WHERE account LIKE ? OR nickname LIKE ? LIMIT 10'),
+  searchUser: db.prepare('SELECT id,account,nickname,color FROM users WHERE account LIKE ? ESCAPE \'\\\' OR nickname LIKE ? ESCAPE \'\\\' LIMIT 10'),
   members: db.prepare('SELECT u.id,u.account,u.nickname,u.color FROM users u JOIN conv_members m ON m.uid=u.id WHERE m.conv=?'),
   recent: db.prepare(`SELECT m.* FROM messages m JOIN conv_members cm ON cm.conv=m.conv AND cm.uid=?
      WHERE m.id > ? ORDER BY m.id ASC LIMIT 200`),
@@ -122,7 +168,16 @@ const q = {
 const seed = () => {
   if (q.user.get('yunye')) return;
   const t = now();
-  const mk = (acc, nick, color, pass) => q.insUser.run(acc, hash(pass || '123456'), nick, color, t).lastInsertRowid;
+  // 演示号口令：优先环境变量 SEED_PASS；未设置则随机生成一次并落 data/.seedpass（0600），不再硬编码弱口令
+  let seedPass = String(process.env.SEED_PASS || '');
+  if (!seedPass) {
+    try {
+      const f = path.join(DATA_DIR, '.seedpass');
+      if (fs.existsSync(f)) seedPass = fs.readFileSync(f, 'utf8').trim();
+      else { seedPass = crypto.randomBytes(4).toString('hex') + 'a1'; fs.writeFileSync(f, seedPass, { mode: 0o600 }); }
+    } catch (e) { seedPass = crypto.randomBytes(4).toString('hex') + 'a1'; }
+  }
+  const mk = (acc, nick, color) => q.insUser.run(acc, hashPassword(seedPass), nick, color, t).lastInsertRowid;
   const yunye = mk('yunye', '云烨用户', -12815617);
   const zhang = mk('zhang', '张宇航', -8631041);
   const mama = mk('mama', '妈妈', -35789);
@@ -144,18 +199,26 @@ const seed = () => {
   send(p1, zhang, '收到，我看下代码再回你', t - 800e3);
   send(p2, mama, '晚上回来吃饭吗', t - 1200e3);
   q.setRead.run(gc, yunye, 0); q.setRead.run(p1, yunye, 0); q.setRead.run(p2, yunye, 0);
-  console.log('[seed] 已创建演示账号 yunye/zhang/mama/chenchen（密码 123456）');
+  console.log('[seed] 已创建演示账号 yunye/zhang/mama/chenchen（口令见环境变量 SEED_PASS 或 data/.seedpass）');
 };
 seed();
 
 /* ---------------- HTTP ---------------- */
 const app = express();
 app.use(express.json({ limit: '256kb' }));
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('X-XSS-Protection', '0');
+  next();
+});
 
 const wrap = (fn) => (req, res) => {
   try { fn(req, res); } catch (e) {
-    console.error(e);
-    res.status(500).json({ error: 'server', detail: String(e && e.message || e) });
+    console.error('[500]', e && e.stack || e);
+    // 生产环境不把内部 SQL/路径/栈明细回给前端，明细只落服务端日志
+    res.status(500).json({ error: 'server' });
   }
 };
 
@@ -195,12 +258,13 @@ app.post('/api/register', wrap((req, res) => {
   if (hitLimit('reg:' + clientIp(req), 5, 10 * 60 * 1000)) return tooMany(res, 600);
   const account = String(req.body.account || '').trim();
   const password = String(req.body.password || '');
-  const nickname = String(req.body.nickname || '').trim() || account;
-  if (account.length < 2 || password.length < 6) return res.status(400).json({ error: 'bad-input', hint: '账号至少 2 位，密码至少 6 位' });
+  const nickname = String(req.body.nickname || '').trim().replace(/\s+/g, ' ').slice(0, 20) || account;
+  if (!validAccount(account)) return res.status(400).json({ error: 'bad-account', hint: '账号仅支持字母、数字、下划线，2-20 位' });
+  if (!strongPassword(password)) return res.status(400).json({ error: 'weak-password', hint: '密码至少 6 位，需同时包含字母和数字' });
   if (q.user.get(account)) return res.status(409).json({ error: 'exists', hint: '该账号已注册' });
   const colors = [-12815617, -8631041, -35789, -1082740, -6717517, -15331981];
   const color = colors[Math.abs(account.split('').reduce((a, c) => a + c.charCodeAt(0), 0)) % colors.length];
-  const uid = q.insUser.run(account, hash(password), nickname, color, now()).lastInsertRowid;
+  const uid = q.insUser.run(account, hashPassword(password), nickname, color, now()).lastInsertRowid;
   db.prepare('INSERT OR IGNORE INTO wallet(uid,balance) VALUES(?,100000)').run(uid);
   const t = token(); q.insSess.run(t, uid, now());
   saveDev(t, req);
@@ -213,7 +277,7 @@ app.post('/api/login', wrap((req, res) => {
   if (hitLimit('login-ip:' + clientIp(req), 60, 10 * 60 * 1000)) return tooMany(res, 600);
   if (hitLimit('login-acc:' + account, 15, 10 * 60 * 1000)) return tooMany(res, 600);
   const u = q.user.get(account);
-  if (!u || u.pass !== hash(password)) return res.status(401).json({ error: 'bad-credential', hint: '账号或密码不对' });
+  if (!u || !checkAndUpgrade(u, password)) return res.status(401).json({ error: 'bad-credential', hint: '账号或密码不对' });
   const t = token(); q.insSess.run(t, u.id, now());
   saveDev(t, req);
   res.json({ token: t, user: { id: u.id, account: u.account, nickname: u.nickname, color: u.color } });
@@ -232,7 +296,7 @@ app.get('/api/conversations', wrap((req, res) => {
     const r = q.getRead.get(c.id, u.uid);
     const readId = r ? r.last_id : 0;
     const unread = q.unread.get(c.id, readId, u.uid).n;
-    const atMe = unread > 0 ? q.atMe.get(c.id, readId, u.uid, '%@' + (u.nickname || '') + '%').n : 0;
+    const atMe = unread > 0 ? q.atMe.get(c.id, readId, u.uid, '%@' + escLike(u.nickname || '') + '%').n : 0;
     const fromNick = last ? (q.uid.get(last.sender) || {}).nickname || '' : '';
     const members = c.type === 'group' ? q.members.all(c.id) : [];
     return {
@@ -284,10 +348,14 @@ app.post('/api/messages', wrap((req, res) => {
   const media = req.body.media || {};
   const clientId = req.body.clientId ? String(req.body.clientId) : null;
   if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
+  // 群禁言强制生效：禁言期内不允许发言（p2p 会话不设禁言）
+  const mt = db.prepare('SELECT mute_until FROM conv_members WHERE conv=? AND uid=?').get(conv, u.uid);
+  if (mt && mt.mute_until && mt.mute_until > now()) return res.status(403).json({ error: 'muted', hint: '你已被禁言，暂时无法发言' });
   if (!body && kind === 'text') return res.status(400).json({ error: 'empty' });
   if (body.length > 4000) return res.status(413).json({ error: 'too-long' });
   const needMedia = kind === 'image' || kind === 'file' || kind === 'voice';
   if (needMedia && !media.url) return res.status(400).json({ error: 'no-media' });
+  if (needMedia && !isOwnMedia(media.url)) return res.status(400).json({ error: 'bad-media', hint: '媒体链接必须来自本站' });
   if (clientId) {
     const dup = db.prepare('SELECT * FROM messages WHERE sender=? AND client_id=?').get(u.uid, clientId);
     if (dup) return res.json({ message: shape(dup, u.uid), duplicate: true });
@@ -343,7 +411,7 @@ app.get('/api/reads', wrap((req, res) => {
 
 app.get('/api/users', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
-  const s = '%' + String(req.query.q || '').trim() + '%';
+  const s = '%' + escLike(String(req.query.q || '').trim()) + '%';
   res.json({ users: q.searchUser.all(s, s).filter(x => x.id !== u.uid).map(x => ({ id: x.id, account: x.account, name: x.nickname, color: x.color })) });
 }));
 
@@ -364,6 +432,26 @@ app.post('/api/direct', wrap((req, res) => {
 const UPLOAD_EXT = new Set(['jpg','jpeg','png','gif','webp','bmp','heic',
   'mp3','m4a','amr','aac','wav','ogg','opus','mp4','mov',
   'txt','pdf','doc','docx','xls','xlsx','ppt','pptx','zip','rar','7z']);
+/** 按文件头魔数核对类型，避免改后缀绕过白名单；无法可靠嗅探的格式（txt/部分音频）放行。 */
+const sniffMagic = (buf, ext) => {
+  if (!buf || buf.length < 4) return false;
+  const h = (off, bytes) => bytes.every((b, i) => buf[off + i] === b);
+  switch (ext) {
+    case 'jpg': case 'jpeg': return buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF;
+    case 'png': return h(0, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+    case 'gif': return h(0, [0x47, 0x49, 0x46, 0x38]);
+    case 'bmp': return buf[0] === 0x42 && buf[1] === 0x4D;
+    case 'webp': return h(0, [0x52, 0x49, 0x46, 0x46]) && h(8, [0x57, 0x45, 0x42, 0x50]);
+    case 'mp3': return (h(0, [0x49, 0x44, 0x33])) || (buf[0] === 0xFF && (buf[1] & 0xE0) === 0xE0);
+    case 'mp4': case 'mov': return buf.length >= 12 && h(4, [0x66, 0x74, 0x79, 0x70]);
+    case 'pdf': return h(0, [0x25, 0x50, 0x44, 0x46]);
+    case 'zip': case 'docx': case 'xlsx': case 'pptx': return h(0, [0x50, 0x4B, 0x03, 0x04]);
+    case 'rar': return h(0, [0x52, 0x61, 0x72, 0x21]);
+    case '7z': return h(0, [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]);
+    case 'doc': case 'xls': case 'ppt': return h(0, [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
+    default: return true; // txt / heic / amr / m4a / aac / wav / ogg / opus 不做严格嗅探
+  }
+};
 app.post('/api/upload', express.raw({ type: '*/*', limit: '30mb' }), wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   if (hitLimit('up:' + u.uid, 60, 10 * 60 * 1000)) return tooMany(res, 600);
@@ -375,9 +463,12 @@ app.post('/api/upload', express.raw({ type: '*/*', limit: '30mb' }), wrap((req, 
   const rawExt = name.includes('.') ? name.split('.').pop().toLowerCase() : 'bin';
   const ext = rawExt.replace(/[^a-z0-9]/g, '').slice(0, 8) || 'bin';
   if (!UPLOAD_EXT.has(ext)) return res.status(415).json({ error: 'bad-type', hint: '不支持该文件类型：' + ext });
+  if (!sniffMagic(buf, ext)) return res.status(415).json({ error: 'bad-magic', hint: '文件内容与类型不符：' + ext });
   const fn = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`;
   fs.writeFileSync(path.join(FILES_DIR, fn), buf);
-  const conv = Number(req.query.conv) || null;
+  // 归属会话必须是本人所在会话，否则不挂 conv（避免把文件挂到他人会话放大可见范围）
+  let conv = Number(req.query.conv) || null;
+  if (conv && !q.member.get(conv, u.uid)) conv = null;
   try { db.prepare('INSERT OR REPLACE INTO files(fn,uid,conv,at) VALUES(?,?,?,?)').run(fn, u.uid, conv, now()); } catch (e) {}
   res.json({ url: `/yunye/files/${fn}`, name, size: buf.length, kind });
 }));
@@ -485,7 +576,7 @@ app.post('/api/groups/invite', wrap((req, res) => {
   const conv = Number(req.body.conv);
   const c = q.conv.get(conv);
   if (!c) return res.status(404).json({ error: 'no-conv' });
-  if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
+  if (c.owner !== u.uid) return res.status(403).json({ error: 'not-owner', hint: '只有群主能邀请成员' });
   const ids = (Array.isArray(req.body.members) ? req.body.members : []).map(Number).filter(x => q.uid.get(x));
   const added = [];
   for (const m of ids) {
@@ -509,7 +600,6 @@ app.post('/api/groups/kick', wrap((req, res) => {
   if (!c) return res.status(404).json({ error: 'no-conv' });
   if (c.owner !== u.uid) return res.status(403).json({ error: 'not-owner', hint: '只有群主能移出成员' });
   if (uid === u.uid) return res.status(400).json({ error: 'self' });
-  q.members.all(conv).forEach(() => {});
   db.prepare('DELETE FROM conv_members WHERE conv=? AND uid=?').run(conv, uid);
   const peer = q.uid.get(uid);
   if (peer) {
@@ -564,7 +654,7 @@ app.post('/api/groups/announce', wrap((req, res) => {
   const text = String(req.body.text || '').slice(0, 500);
   const c = q.conv.get(conv);
   if (!c) return res.status(404).json({ error: 'no-conv' });
-  if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
+  if (c.owner !== u.uid) return res.status(403).json({ error: 'not-owner', hint: '只有群主能修改群公告' });
   db.prepare('UPDATE convs SET announce=? WHERE id=?').run(text, conv);
   res.json({ ok: true });
 }));
@@ -587,7 +677,7 @@ app.get('/api/search', wrap((req, res) => {
   const kw = String(req.query.q || '').trim();
   if (!kw) return res.json({ messages: [] });
   const rows = db.prepare(`SELECT m.* FROM messages m JOIN conv_members cm ON cm.conv=m.conv AND cm.uid=?
-      WHERE m.kind!='recalled' AND m.body LIKE ? ORDER BY m.id DESC LIMIT 50`).all(u.uid, '%' + kw + '%');
+      WHERE m.kind!='recalled' AND m.body LIKE ? ESCAPE '\\' ORDER BY m.id DESC LIMIT 50`).all(u.uid, '%' + escLike(kw) + '%');
   res.json({ messages: rows.map(m => shape(m, u.uid)) });
 }));
 
@@ -716,6 +806,9 @@ app.post('/api/moments', wrap((req, res) => {
   const body = String(req.body.body || '').trim();
   const img = req.body.img ? String(req.body.img) : null;
   const imgs = Array.isArray(req.body.imgs) ? req.body.imgs.slice(0, 9).map(String) : null;
+  if (body.length > 1000) return res.status(413).json({ error: 'too-long', hint: '动态正文不能超过 1000 字' });
+  if (img && !isOwnMedia(img)) return res.status(400).json({ error: 'bad-media', hint: '图片链接必须来自本站' });
+  if (imgs && imgs.some(x => !isOwnMedia(x))) return res.status(400).json({ error: 'bad-media', hint: '图片链接必须来自本站' });
   if (!body && !img && !(imgs && imgs.length)) return res.status(400).json({ error: 'empty' });
   const id = db.prepare('INSERT INTO moments(uid,body,img,imgs,created_at) VALUES(?,?,?,?,?)')
     .run(u.uid, body, (imgs && imgs.length ? imgs[0] : img), imgs ? JSON.stringify(imgs) : null, now()).lastInsertRowid;
@@ -838,8 +931,9 @@ app.get('/api/me', wrap((req, res) => {
 
 app.post('/api/me/profile', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
-  const nick = req.body.nickname == null ? null : String(req.body.nickname).trim().slice(0, 20);
+  const nick = req.body.nickname == null ? null : String(req.body.nickname).trim().replace(/\s+/g, ' ').slice(0, 20);
   const avatar = req.body.avatar == null ? null : String(req.body.avatar);
+  if (avatar !== null && !isOwnMedia(avatar)) return res.status(400).json({ error: 'bad-media', hint: '头像链接必须来自本站' });
   if (nick !== null) {
     if (!nick) return res.status(400).json({ error: 'bad-name' });
     db.prepare('UPDATE users SET nickname=? WHERE id=?').run(nick, u.uid);
@@ -853,9 +947,9 @@ app.post('/api/me/password', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const oldP = String(req.body.old || ''), newP = String(req.body.pass || '');
   const row = q.uid.get(u.uid);
-  if (row.pass !== hash(oldP)) return res.status(400).json({ error: 'bad-old', hint: '原密码不正确' });
-  if (newP.length < 6) return res.status(400).json({ error: 'short', hint: '新密码至少 6 位' });
-  db.prepare('UPDATE users SET pass=? WHERE id=?').run(hash(newP), u.uid);
+  if (!verifyPassword(oldP, row.pass)) return res.status(400).json({ error: 'bad-old', hint: '原密码不正确' });
+  if (!strongPassword(newP)) return res.status(400).json({ error: 'weak-password', hint: '新密码至少 6 位，需同时包含字母和数字' });
+  db.prepare('UPDATE users SET pass=? WHERE id=?').run(hashPassword(newP), u.uid);
   db.prepare('DELETE FROM sessions WHERE uid=? AND token<>?').run(u.uid, u.token);
   res.json({ ok: true });
 }));
@@ -887,7 +981,7 @@ app.delete('/api/me', wrap((req, res) => {
   const pass = String(req.body.pass || '');
   const row = q.uid.get(u.uid);
   if (!row) return res.status(404).json({ error: 'no-user' });
-  if (row.pass !== hash(pass)) return res.status(400).json({ error: 'bad-pass', hint: '密码不正确，无法注销' });
+  if (!verifyPassword(pass, row.pass)) return res.status(400).json({ error: 'bad-pass', hint: '密码不正确，无法注销' });
   const uid = u.uid;
   const tx = db.transaction(() => {
     db.prepare('DELETE FROM sessions WHERE uid=?').run(uid);
