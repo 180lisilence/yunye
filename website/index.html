@@ -93,7 +93,7 @@ footer a:hover{color:var(--text)}
     <h1>自己的聊天，<br><span>跑在自己的服务器上</span></h1>
     <p>云烨是一款自建即时通讯客户端。消息、文件、动态全部存在自己的服务器，没有第三方托管，也没有多余的推荐。</p>
     <div class="cta">
-      <a class="btn" id="dl" href="../YunYe-2.8.8.apk">下载 Android 版</a>
+      <a class="btn" id="dl" href="https://github.com/180lisilence/yunye/releases/download/v2.10.7/YunYe-2.10.7.apk">下载 Android 版 v2.10.7</a>
       <a class="btn ghost" href="#features">看看功能</a>
     </div>
     <div class="meta" id="verline">正在读取版本信息…</div>
@@ -101,7 +101,7 @@ footer a:hover{color:var(--text)}
 
   <section id="shots">
     <h2>真机实拍</h2>
-    <div class="section-sub">v2.8.x 真机截图，非设计稿</div>
+    <div class="section-sub">真机截图，非设计稿</div>
     <div class="shots">
       <figure><img src="shots/home.jpg" alt="会话列表" loading="lazy"><figcaption>会话列表 · 未读与置顶</figcaption></figure>
       <figure><img src="shots/chat.jpg" alt="聊天页" loading="lazy"><figcaption>聊天页 · 已读回执与输入面板</figcaption></figure>
@@ -130,7 +130,7 @@ footer a:hover{color:var(--text)}
       <div class="card">
         <h3>直下安装包</h3>
         <p>原始 APK，用浏览器或文件管理器安装。签名固定，可直接覆盖升级。</p>
-        <div class="meta" id="verline2"></div>
+        <div class="meta" id="verline2">v2.10.7 · 632821 B</div>
       </div>
       <div class="card">
         <h3>用应用市场更新</h3>
@@ -142,7 +142,7 @@ footer a:hover{color:var(--text)}
 
   <section id="changelog">
     <h2>更新记录</h2>
-    <div class="section-sub">自动取源码仓库的 Release 说明，服务器只保留最新包</div>
+    <div class="section-sub">自动读取源码仓库的 GitHub Releases 说明</div>
     <div class="changelog rowlist" id="cl-list">
       <div class="row" id="cl-loading"><span>加载中</span><span>正在从 GitHub Releases 读取更新记录…</span></div>
     </div>
@@ -177,78 +177,79 @@ footer a:hover{color:var(--text)}
 </footer>
 
 <script>
-fetch('../version.json', {cache:'no-store'})
-  .then(r => r.json())
-  .then(v => {
-    var a = document.getElementById('dl');
-    a.href = '../' + v.apk;
-    a.textContent = '下载 Android 版 v' + v.versionName;
-    document.getElementById('verline').textContent =
-      '当前版本 v' + v.versionName + ' · versionCode ' + v.versionCode + ' · ' +
-      (v.size ? (v.size / 1024 / 1024).toFixed(1) + ' MB' : '');
-    document.getElementById('verline2').textContent =
-      'v' + v.versionName + ' · ' + (v.sha256 ? v.sha256.slice(0, 12) + '…' : '');
-  })
-  .catch(() => {
-    document.getElementById('verline').textContent = '版本信息读取失败，可直接下载最新安装包';
-  });
-
-/* 更新记录：只展示有真实更新说明的版本，归档版本折叠成一行 */
+/* 最新版本：直接读 GitHub Releases 最新资产；失败保留页面内置 v2.10.7 兜底直链 */
 (function () {
-  var list = document.getElementById('cl-list');
-  var API = 'https://api.github.com/repos/180lisilence/yunye/releases?per_page=30';
-  var TPL = '包名：com.qqstyle.im';
-  function row(tag, text, cls) {
-    var d = document.createElement('div');
-    d.className = 'row' + (cls ? ' ' + cls : '');
-    var a = document.createElement('span');
+  var FALLBACK = {
+    versionName: "2.10.7", versionCode: 62, size: 632821,
+    url: "https://github.com/180lisilence/yunye/releases/download/v2.10.7/YunYe-2.10.7.apk"
+  };
+  function fmtSize(n) { return n ? (n / 1024 / 1024).toFixed(1) + " MB" : ""; }
+  function apply(v) {
+    var a = document.getElementById("dl");
+    a.href = v.url;
+    a.textContent = "下载 Android 版 v" + v.versionName;
+    document.getElementById("verline").textContent =
+      "当前版本 v" + v.versionName + " · versionCode " + v.versionCode + " · " + fmtSize(v.size);
+    document.getElementById("verline2").textContent =
+      "v" + v.versionName + " · " + v.size + " B";
+  }
+  apply(FALLBACK);
+  fetch("https://api.github.com/repos/180lisilence/yunye/releases?per_page=1", {cache: "no-store"})
+    .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+    .then(function (rel) {
+      if (!rel || !rel.length) return;
+      var assets = rel[0].assets || [];
+      if (!assets.length) return;
+      var a = assets[0];
+      var tag = (rel[0].tag_name || "").replace(/^v/, "");
+      apply({
+        versionName: tag, versionCode: 0, size: a.size, url: a.browser_download_url
+      });
+    })
+    .catch(function () { /* 保留兜底版本 */ });
+})();
+
+/* 更新记录：只展示有真实更新说明的版本 */
+(function () {
+  var list = document.getElementById("cl-list");
+  var API = "https://api.github.com/repos/180lisilence/yunye/releases?per_page=30";
+  function row(tag, text) {
+    var d = document.createElement("div");
+    d.className = "row";
+    var a = document.createElement("span");
     a.textContent = tag;
-    var b = document.createElement('span');
+    var b = document.createElement("span");
     b.textContent = text;
     d.appendChild(a);
     d.appendChild(b);
     return d;
   }
-  function render(payload) {
-    var items, archiveCount, archiveLatest;
-    if (Array.isArray(payload)) {
-      items = [];
-      archiveCount = 0;
+  fetch(API, {cache: "no-store"})
+    .then(function (r) { if (!r.ok) throw new Error("http " + r.status); return r.json(); })
+    .then(function (payload) {
+      var items = [];
+      var archiveCount = 0;
       payload.forEach(function (rel) {
-        var tag = (rel.tag || rel.tag_name || '').replace(/^v/, '');
-        var body = (rel.text || rel.body || '').trim();
+        var tag = (rel.tag_name || "").replace(/^v/, "");
+        var body = (rel.body || "").trim();
         if (!tag) return;
-        if (!body || body.indexOf(TPL) >= 0) { archiveCount++; return; }
-        items.push({tag: tag, text: body.replace(/\s+/g, ' ')});
+        if (!body) { archiveCount++; return; }
+        items.push({tag: tag, text: body.replace(/\s+/g, " ")});
       });
-    } else {
-      items = payload.items || [];
-      archiveCount = payload.archiveCount || 0;
-      archiveLatest = payload.archiveLatest || '';
-    }
-    if (!items.length) throw new Error('no rows');
-    list.innerHTML = '';
-    items.forEach(function (it) {
-      var text = it.text.replace(/\s+/g, ' ');
-      if (text.length > 220) text = text.slice(0, 216) + '…';
-      list.appendChild(row(it.tag, text));
-    });
-    if (archiveCount > 0) {
-      list.appendChild(row('更早', '以下 ' + (archiveLatest ? archiveLatest + ' 及之前的 ' : '') +
-        archiveCount + ' 个版本为归档安装包，没有单独的更新说明'));
-    }
-  }
-  fetch('../releases.json', {cache: 'no-store'})
-    .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
-    .then(render)
+      if (!items.length) throw new Error("no rows");
+      list.innerHTML = "";
+      items.forEach(function (it) {
+        var text = it.text;
+        if (text.length > 220) text = text.slice(0, 216) + "…";
+        list.appendChild(row(it.tag, text));
+      });
+      if (archiveCount > 0) {
+        list.appendChild(row("更早", "以下 " + archiveCount + " 个版本为归档安装包，没有单独的更新说明"));
+      }
+    })
     .catch(function () {
-      fetch(API, {cache: 'no-store'})
-        .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
-        .then(render)
-        .catch(function () {
-          list.innerHTML = '<div class="row"><span>提示</span><span>更新记录暂时读取失败，' +
-            '完整版本列表见源码仓库 Releases</span></div>';
-        });
+      list.innerHTML = '<div class="row"><span>提示</span><span>更新记录暂时读取失败，' +
+        '完整版本列表见源码仓库 Releases</span></div>';
     });
 })();
 </script>
