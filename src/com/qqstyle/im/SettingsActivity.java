@@ -681,13 +681,15 @@ public class SettingsActivity extends Activity {
                 String[] items = new String[0];
                 try {
                     JSONArray arr = Api.sessions(SettingsActivity.this);
-                    items = new String[arr.length()];
-                    for (int i = 0; i < arr.length(); i++) {
-                        JSONObject o = arr.getJSONObject(i);
-                        items[i] = "设备 " + o.optString("token", "?") + "  ·  "
-                                + new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
-                                        .format(new java.util.Date(o.optLong("at")))
-                                + (o.optInt("current") == 1 ? "（本机）" : "");
+                    if (arr != null) {
+                        items = new String[arr.length()];
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject o = arr.getJSONObject(i);
+                            items[i] = "设备 " + o.optString("token", "?") + "  ·  "
+                                    + new java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.CHINA)
+                                            .format(new java.util.Date(o.optLong("at")))
+                                    + (o.optInt("current") == 1 ? "（本机）" : "");
+                        }
                     }
                 } catch (Exception e) {
                     err = Api.friendly(e);
@@ -726,8 +728,11 @@ public class SettingsActivity extends Activity {
                 String tip;
                 try {
                     JSONArray arr = Api.sessions(SettingsActivity.this);
-                    Api.kickSession(SettingsActivity.this, arr.getJSONObject(idx).optString("full"));
-                    tip = "已下线该设备";
+                    if (arr == null || idx < 0 || idx >= arr.length()) { tip = "设备列表已刷新，请重试"; }
+                    else {
+                        Api.kickSession(SettingsActivity.this, arr.getJSONObject(idx).optString("full"));
+                        tip = "已下线该设备";
+                    }
                 } catch (Exception e) {
                     tip = "操作失败：" + Api.friendly(e);
                 }
