@@ -299,11 +299,20 @@ public final class Db extends SQLiteOpenHelper {
         return l;
     }
 
+    private static String likeArg(String kw) {
+        StringBuilder sb = new StringBuilder("%");
+        if (kw != null) for (char ch : kw.toCharArray()) {
+            if (ch == '%' || ch == '_' || ch == '\\') sb.append('\\');
+            sb.append(ch);
+        }
+        return sb.append('%').toString();
+    }
+
     public List<Store.Msg> searchMsgs(long conv, String kw) {
         List<Store.Msg> l = new ArrayList<Store.Msg>();
         Cursor c = getReadableDatabase().rawQuery(
-                COLS + " WHERE conv=? AND kind<>'recalled' AND body LIKE ? ORDER BY id DESC LIMIT 60",
-                new String[]{String.valueOf(conv), "%" + kw + "%"});
+                COLS + " WHERE conv=? AND kind<>'recalled' AND body LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 60",
+                new String[]{String.valueOf(conv), likeArg(kw)});
         while (c.moveToNext()) l.add(read(c));
         c.close();
         return l;
@@ -313,8 +322,8 @@ public final class Db extends SQLiteOpenHelper {
     public List<Store.Msg> searchAllMsgs(String kw) {
         List<Store.Msg> l = new ArrayList<Store.Msg>();
         Cursor c = getReadableDatabase().rawQuery(
-                COLS + " WHERE kind<>'recalled' AND body LIKE ? ORDER BY id DESC LIMIT 80",
-                new String[]{"%" + kw + "%"});
+                COLS + " WHERE kind<>'recalled' AND body LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 80",
+                new String[]{likeArg(kw)});
         while (c.moveToNext()) l.add(read(c));
         c.close();
         return l;
