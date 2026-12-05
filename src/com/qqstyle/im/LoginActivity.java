@@ -383,8 +383,8 @@ public class LoginActivity extends Activity {
             @Override public void run() {
                 try {
                     JSONObject o = Api.login(a, p);
-                    JSONObject user = o.getJSONObject("user");
-                    Api.saveSession(LoginActivity.this, o.getString("token"), user);
+                    JSONObject user = o.optJSONObject("user");
+                    Api.saveSession(LoginActivity.this, o.optString("token"), user);
                     com.qqstyle.im.data.Prefs.cred(LoginActivity.this, a, p);
                     rememberLast(user);
                     Store.get(LoginActivity.this).boot();
@@ -503,8 +503,8 @@ public class LoginActivity extends Activity {
                             @Override public void run() {
                                 try {
                                     JSONObject o = Api.register(a, p, n.length() > 0 ? n : a);
-                                    JSONObject user = o.getJSONObject("user");
-                                    Api.saveSession(LoginActivity.this, o.getString("token"), user);
+                                    JSONObject user = o.optJSONObject("user");
+                                    Api.saveSession(LoginActivity.this, o.optString("token"), user);
                                     com.qqstyle.im.data.Prefs.cred(LoginActivity.this, a, p);
                                     rememberLast(user);
                                     Store.get(LoginActivity.this).boot();
