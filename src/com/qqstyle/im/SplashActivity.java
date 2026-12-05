@@ -59,7 +59,7 @@ public class SplashActivity extends Activity {
                         @Override public void run() {
                             try {
                                 org.json.JSONObject o = com.qqstyle.im.data.Api.login(acc, pwd);
-                                com.qqstyle.im.data.Api.saveSession(SplashActivity.this, o.getString("token"), o.getJSONObject("user"));
+                                com.qqstyle.im.data.Api.saveSession(SplashActivity.this, o.optString("token"), o.optJSONObject("user"));
                                 com.qqstyle.im.data.Store.get(SplashActivity.this).boot();
                                 runOnUiThread(new Runnable() {
                                     @Override public void run() {
