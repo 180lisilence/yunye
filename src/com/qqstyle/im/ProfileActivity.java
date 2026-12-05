@@ -92,7 +92,7 @@ public class ProfileActivity extends Activity {
                 try {
                     if (convId > 0) {
                         JSONArray convs = Api.conversations(ProfileActivity.this);
-                        for (int i = 0; i < convs.length(); i++) {
+                        if (convs != null) for (int i = 0; i < convs.length(); i++) {
                             JSONObject c = convs.getJSONObject(i);
                             if (c.optLong("id") == convId) {
                                 JSONArray mem = c.optJSONArray("members");
