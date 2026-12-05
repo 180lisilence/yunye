@@ -286,8 +286,10 @@ public final class Updater {
                     if (part.length() < 1024) throw new Exception("下载内容为空");
                     if (dst.exists()) dst.delete();
                     part.renameTo(dst);
-                    if (info.sha256.length() > 0 && !info.sha256.equalsIgnoreCase(sha256(dst)))
-                        throw new Exception("校验失败：文件可能被篡改");
+                    // 在线通道强制完整性校验：清单缺哈希时不静默放行，拒绝安装
+                    String expect = info.sha256 == null ? "" : info.sha256.trim();
+                    if (expect.length() == 0) throw new Exception("更新包缺少完整性校验，已取消安装");
+                    if (!expect.equalsIgnoreCase(sha256(dst))) throw new Exception("校验失败：文件可能被篡改");
                 } catch (Exception e) {
                     err = e.getMessage();
                 }
