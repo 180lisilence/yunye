@@ -111,10 +111,10 @@ const randStr = (len) => {
   for (let i = 0; i < len; i++) out += TOKEN_CHARS[buf[i] % TOKEN_CHARS.length];
   return out;
 };
-/** 长期登录令牌：20 位，大小写字母+数字。 */
-const genLoginToken = () => randStr(20);
-/** 准入口令：12 位，一次性、24h 有效。 */
-const genInviteCode = () => randStr(12);
+/** 长期登录令牌：yy- 前缀 + 20 位随机，大小写字母+数字。 */
+const genLoginToken = () => 'yy-' + randStr(20);
+/** 准入口令：vv- 前缀 + 12 位随机，一次性、24h 有效。 */
+const genInviteCode = () => 'vv-' + randStr(12);
 /** 口令有效期：24 小时。 */
 const INVITE_TTL = 24 * 3600 * 1000;
 
