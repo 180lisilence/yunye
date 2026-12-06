@@ -596,10 +596,6 @@ public final class Api {
         e.apply();
     }
 
-    public static void changePassword(Context c, String oldP, String newP) throws IOException, JSONException {
-        post("me/password", new JSONObject().put("old", oldP).put("pass", newP), token(c));
-    }
-
     public static JSONArray sessions(Context c) throws IOException, JSONException {
         return get("sessions", token(c)).optJSONArray("sessions");
     }
@@ -708,11 +704,6 @@ public final class Api {
             }
         }
         throw last != null ? last : new IOException("network");
-    }
-
-    /** 注销账号：需再次输入密码；成功后服务端清空该账号数据，本机需自行清会话。 */
-    public static void deleteAccount(Context c, String pass) throws IOException, JSONException {
-        delete("me", new JSONObject().put("pass", pass), token(c));
     }
 
     public static JSONObject get(String path, String token) throws IOException, JSONException {

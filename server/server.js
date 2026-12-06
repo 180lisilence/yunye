@@ -118,9 +118,6 @@ const genInviteCode = () => randStr(12);
 /** 口令有效期：24 小时。 */
 const INVITE_TTL = 24 * 3600 * 1000;
 
-/** 口令强度：≥6 位且同时含字母与数字。 */
-const strongPassword = (p) => typeof p === 'string' && p.length >= 6 && p.length <= 64
-  && /[A-Za-z]/.test(p) && /[0-9]/.test(p);
 /** 账号白名单：字母/数字/下划线，2-20 位。 */
 const validAccount = (a) => /^[A-Za-z0-9_]{2,20}$/.test(a);
 /** LIKE 通配符转义：% _ \ 需转义，配合 ESCAPE '\'。 */
@@ -1060,17 +1057,6 @@ app.post('/api/me/profile', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
-app.post('/api/me/password', wrap((req, res) => {
-  const u = need(req, res); if (!u) return;
-  const oldP = String(req.body.old || ''), newP = String(req.body.pass || '');
-  const row = q.uid.get(u.uid);
-  if (!verifyPassword(oldP, row.pass)) return res.status(400).json({ error: 'bad-old', hint: '原密码不正确' });
-  if (!strongPassword(newP)) return res.status(400).json({ error: 'weak-password', hint: '新密码至少 6 位，需同时包含字母和数字' });
-  db.prepare('UPDATE users SET pass=? WHERE id=?').run(hashPassword(newP), u.uid);
-  db.prepare('DELETE FROM sessions WHERE uid=? AND token<>?').run(u.uid, u.token);
-  res.json({ ok: true });
-}));
-
 app.get('/api/sessions', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const rows = db.prepare('SELECT token, created_at, seen_at, dev FROM sessions WHERE uid=? ORDER BY created_at DESC').all(u.uid);
@@ -1090,40 +1076,6 @@ app.post('/api/sessions/kick', wrap((req, res) => {
   if (tok === u.token) return res.status(400).json({ error: 'self', hint: '不能踢掉当前设备' });
   db.prepare('DELETE FROM sessions WHERE uid=? AND token=?').run(u.uid, tok);
   res.json({ ok: true });
-}));
-
-/* ---------------- 账号注销：需二次确认密码，事务内清空该账号数据 ---------------- */
-app.delete('/api/me', wrap((req, res) => {
-  const u = need(req, res); if (!u) return;
-  const pass = String(req.body.pass || '');
-  const row = q.uid.get(u.uid);
-  if (!row) return res.status(404).json({ error: 'no-user' });
-  if (!verifyPassword(pass, row.pass)) return res.status(400).json({ error: 'bad-pass', hint: '密码不正确，无法注销' });
-  const uid = u.uid;
-  const tx = db.transaction(() => {
-    db.prepare('DELETE FROM sessions WHERE uid=?').run(uid);
-    db.prepare('DELETE FROM conv_members WHERE uid=?').run(uid);
-    db.prepare('DELETE FROM reads WHERE uid=?').run(uid);
-    db.prepare('DELETE FROM typing WHERE uid=?').run(uid);
-    db.prepare('DELETE FROM friendships WHERE a=? OR b=?').run(uid, uid);
-    db.prepare('DELETE FROM favs WHERE uid=?').run(uid);
-    db.prepare('DELETE FROM moment_likes WHERE uid=?').run(uid);
-    db.prepare('DELETE FROM moment_comments WHERE uid=?').run(uid);
-    db.prepare('DELETE FROM moments WHERE uid=?').run(uid);
-    db.prepare('DELETE FROM messages WHERE sender=?').run(uid);
-    db.prepare('DELETE FROM crashes WHERE uid=?').run(uid);
-    db.prepare('DELETE FROM wallet WHERE uid=?').run(uid);
-    db.prepare('DELETE FROM transfers WHERE from_uid=? OR to_uid=?').run(uid, uid);
-    db.prepare('DELETE FROM redpackets WHERE from_uid=?').run(uid);
-    db.prepare('DELETE FROM redpacket_grabs WHERE uid=?').run(uid);
-    db.prepare('DELETE FROM users WHERE id=?').run(uid);
-    // 只剩自己的单聊直接删除，避免留下空会话
-    const solo = db.prepare(`SELECT c.id FROM convs c LEFT JOIN conv_members m ON m.conv=c.id
-        GROUP BY c.id HAVING COUNT(m.uid)=0`).all();
-    for (const c of solo) db.prepare('DELETE FROM convs WHERE id=?').run(c.id);
-  });
-  tx();
-  res.json({ ok: true, deleted: true });
 }));
 
 /* ---------------- 崩溃上报（写入需登录 token，读取需管理员 Key） ---------------- */

@@ -209,14 +209,14 @@ public class SettingsActivity extends Activity {
 
         // 注销令牌：作废当前长期令牌，账号与聊天记录保留
         LinearLayout delCard = card();
-        TextView del = Ui.text(this, "注销账号", 15.5f, Ui.UNREAD);
+        TextView del = Ui.text(this, "注销令牌", 15.5f, Ui.UNREAD);
         del.setGravity(Gravity.CENTER);
         del.setBackground(Widgets.ripple(SettingsActivity.this, Ui.CARD_BG));
         del.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { confirmDelete(); }
         });
         delCard.addView(del, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 54)));
-        entry(delCard, del, "注销账号");
+        entry(delCard, del, "注销令牌");
         list.addView(delCard);
         list.addView(Ui.space(this, 10));
 
