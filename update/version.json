@@ -1,10 +1,10 @@
 {
-  "versionCode": 64,
-  "note": "移除旧密码修改与账号注销接口（令牌制下已无入口），设置页注销文案对齐令牌语义，清理遗留死代码。",
-  "apk": "YunYe-2.10.9.apk",
-  "sha256": "9d1f0a72d27f4dfe9bac238468e44298592828d99633edfc67d8218f6014ca69",
+  "versionCode": 65,
+  "note": "登录令牌加 yy- 前缀、准入口令加 vv- 前缀，便于肉眼区分类型；存量账号令牌保持不变，无需迁移。",
+  "apk": "YunYe-2.10.10.apk",
+  "sha256": "1100e5344f809dabf70cdddef32a3c10a7f2adfcb1aea06fa1fb88741108db283",
   "minCode": 53,
   "size": 632821,
-  "versionName": "2.10.9",
+  "versionName": "2.10.10",
   "rollout": 100
 }
