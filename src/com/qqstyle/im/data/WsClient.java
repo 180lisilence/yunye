@@ -243,8 +243,8 @@ public final class WsClient {
                         if (payload.length >= 2) {
                             code = ((payload[0] & 0xff) << 8) | (payload[1] & 0xff);
                         }
-                        if (code == CLOSE_UNAUTHORIZED) {
-                            Log.w(TAG, "close 4001 unauthorized");
+                        if (code == CLOSE_UNAUTHORIZED || code == 4002) {
+                            Log.w(TAG, "close " + code + " unauthorized/kicked");
                             throw new WsAuthException();
                         }
                         Log.w(TAG, "close " + code);
@@ -277,6 +277,7 @@ public final class WsClient {
         if (text.length() == 0) return;
         JSONObject o = new JSONObject(text);
         String type = o.optString("type");
+        if ("kicked".equals(type)) throw new WsAuthException(); // 重复登录/注销被踢下线
         if (!"messages".equals(type)) return; // hello / pong 忽略
         JSONArray a = o.optJSONArray("messages");
         List<Store.Msg> msgs = new ArrayList<Store.Msg>();

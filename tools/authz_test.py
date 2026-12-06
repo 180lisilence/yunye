@@ -1,7 +1,7 @@
 import json, random, string, urllib.request, urllib.error, ssl, time, os
 
 _repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-BASE = 'https://lizyi.asia/yunye/api'
+BASE = os.environ.get('YUNYE_API_BASE', 'https://lizyi.asia/yunye/api')
 CTX = ssl.create_default_context(); CTX.check_hostname = False; CTX.verify_mode = ssl.CERT_NONE
 
 def call(method, path, token=None, body=None, raw=None, ctype='application/json', headers=None):

@@ -1,4 +1,4 @@
-param(
+﻿param(
   [Parameter(Mandatory=$true)][string]$VersionName,
   [Parameter(Mandatory=$true)][int]$VersionCode,
   [string]$Note = "",
@@ -11,9 +11,9 @@ $ErrorActionPreference = 'Continue'
 $root = $PSScriptRoot
 $repo = Split-Path $root -Parent
 $manifest = Join-Path $root 'AndroidManifest.xml'
-$adb = 'D:\Android\Sdk\platform-tools\adb.exe'
+$adb = 'D:\Android\Sdk\platform-tools\adb.exe'; if ($env:YUNYE_ADB) { $adb = $env:YUNYE_ADB }
 $dev = 'A2LV6R1A11001684'
-$py = 'E:\tool\pythonpath\python.exe'
+$py  = 'E:\tool\pythonpath\python.exe'; if ($env:YUNYE_PY) { $py = $env:YUNYE_PY }
 
 # 1) 版本号唯一入口：Manifest
 $s = [IO.File]::ReadAllText($manifest)

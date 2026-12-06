@@ -7,9 +7,9 @@
 # 退出码：0 演练通过；非 0 见输出。
 set -euo pipefail
 
-DATA_DIR=/www/wwwroot/yunye-api/data
+DATA_DIR="${DATA_DIR:-/www/wwwroot/yunye-api/data}"
 DB="$DATA_DIR/yunye.db"
-BACKUP_DIR=/root/backups
+BACKUP_DIR="${BACKUP_DIR:-/root/backups}"
 TMP=$(mktemp -d /tmp/yunye-drill-XXXXXX)
 trap 'rm -rf "$TMP"' EXIT
 

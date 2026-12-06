@@ -190,7 +190,24 @@ public class SettingsActivity extends Activity {
                     @Override public void onClick(View v) { editServerBase(); }
                 });
 
-        // 注销账号：与「退出登录」区分，属不可逆删号
+        // 管理员后台：仅 admin 角色可见
+        if (Api.isAdmin(this)) {
+            LinearLayout adminCard = card();
+            TextView admin = Ui.text(this, "管理员后台", 15.5f, Ui.BLUE);
+            admin.setGravity(Gravity.CENTER);
+            admin.setBackground(Widgets.ripple(SettingsActivity.this, Ui.CARD_BG));
+            admin.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    startActivity(new Intent(SettingsActivity.this, AdminActivity.class));
+                }
+            });
+            adminCard.addView(admin, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 54)));
+            entry(adminCard, admin, "管理员后台");
+            list.addView(adminCard);
+            list.addView(Ui.space(this, 10));
+        }
+
+        // 注销令牌：作废当前长期令牌，账号与聊天记录保留
         LinearLayout delCard = card();
         TextView del = Ui.text(this, "注销账号", 15.5f, Ui.UNREAD);
         del.setGravity(Gravity.CENTER);
@@ -480,34 +497,24 @@ public class SettingsActivity extends Activity {
                 }).show();
     }
 
-    /** 注销账号：二次确认 + 输入密码，服务端事务删号，然后清本地登录态并回到登录页。 */
+    /** 注销令牌：作废当前长期令牌并清空会话；账号、绑定信息与聊天记录保留，需凭口令重新领取。 */
     private void confirmDelete() {
-        final EditText pw = new EditText(this);
-        pw.setHint("输入当前密码");
-        pw.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        pw.setTextSize(15);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(Ui.dp(this, 20), Ui.dp(this, 8), Ui.dp(this, 20), Ui.dp(this, 4));
-        box.addView(pw);
-        TextView warn = Ui.text(this, "注销后账号、聊天记录、好友关系与积分将一并删除，无法恢复。", 12.5f, Ui.UNREAD);
+        TextView warn = Ui.text(this, "注销后当前登录令牌立即作废，本机会话退出；账号与聊天记录保留，需要时凭准入口令重新领取令牌。", 12.5f, Ui.UNREAD);
         warn.setPadding(0, Ui.dp(this, 10), 0, 0);
         box.addView(warn);
         Ui.dialog(this)
-                .setTitle("注销账号")
+                .setTitle("注销令牌")
                 .setView(box)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("确认注销", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dlg, int which) {
-                        final String pass = pw.getText().toString().trim();
-                        if (pass.length() == 0) {
-                            Toast.makeText(SettingsActivity.this, "请输入密码", Toast.LENGTH_SHORT).show();
-                            return;
-                        }
                         new Thread(new Runnable() {
                             @Override public void run() {
                                 try {
-                                    Api.deleteAccount(SettingsActivity.this, pass);
+                                    Api.revokeToken(SettingsActivity.this);
                                     runOnUiThread(new Runnable() {
                                         @Override public void run() {
                                             Store s = Store.get(SettingsActivity.this);
@@ -517,7 +524,7 @@ public class SettingsActivity extends Activity {
                                             Api.wipeSession(SettingsActivity.this);
                                             Api.clearLast(SettingsActivity.this);
                                             com.qqstyle.im.data.Prefs.clearCred(SettingsActivity.this);
-                                            Toast.makeText(SettingsActivity.this, "账号已注销", Toast.LENGTH_LONG).show();
+                                            Toast.makeText(SettingsActivity.this, "令牌已注销", Toast.LENGTH_LONG).show();
                                             Intent i = new Intent(SettingsActivity.this, LoginActivity.class);
                                             i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
                                             startActivity(i);
@@ -533,7 +540,7 @@ public class SettingsActivity extends Activity {
                                     });
                                 }
                             }
-                        }, "yunye-delete").start();
+                        }, "yunye-revoke").start();
                     }
                 }).show();
     }
@@ -569,13 +576,13 @@ public class SettingsActivity extends Activity {
     private void confirmQuit() {
         Ui.dialog(this)
                 .setTitle("退出当前账号")
-                .setMessage("退出后需要重新输入账号密码，本机聊天记录会保留。")
+                .setMessage("退出后长期令牌保留在本机，下次可凭令牌直接进入；聊天记录会保留。")
                 .setNegativeButton("取消", null)
                 .setPositiveButton("退出", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dlg, int which) {
                         Store.get(SettingsActivity.this).stopPoll();
                         NotifyService.stop(SettingsActivity.this);
-                        // 退出：清 token，保留加密的账号密码（供一键登录静默重登）与账号/昵称/头像展示信息
+                        // 退出：清会话凭证，保留长期令牌（供一键登录静默换回）与昵称/头像展示信息
                         Api.clearSession(SettingsActivity.this);
                         Intent i = new Intent(SettingsActivity.this, LoginActivity.class);
                         i.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
@@ -589,18 +596,16 @@ public class SettingsActivity extends Activity {
         super.onResume();
     }
 
-    /** 官网地址：应用市场外，用户了解与下载的统一入口。 */
-    private static final String OFFICIAL_URL = "https://lizyi.asia/yunye/official/";
-
     private void openOfficial() {
+        String url = com.qqstyle.im.data.Api.OFFICIAL_URL;
         try {
-            Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(OFFICIAL_URL));
+            Intent i = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
             startActivity(i);
         } catch (Exception e) {
             // 没有浏览器时退化为复制链接
             android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("yunye", OFFICIAL_URL));
-            Toast.makeText(this, "没有可用浏览器，链接已复制：" + OFFICIAL_URL, Toast.LENGTH_LONG).show();
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("yunye", url));
+            Toast.makeText(this, "没有可用浏览器，链接已复制：" + url, Toast.LENGTH_LONG).show();
         }
     }
 

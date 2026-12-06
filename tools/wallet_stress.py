@@ -4,15 +4,18 @@
 场景 B：同一笔转账，付款方/收款方各并发重复收款 → 只入账一次，重复收款 409。
 结束后清理本轮消息/红包/转账记录，并把两账号余额还原到压测前。
 """
-import json, ssl, urllib.request, urllib.error, threading, hashlib, time, paramiko
+import json, os, ssl, urllib.request, urllib.error, threading, hashlib, time, paramiko
 
-BASE = "https://lizyi.asia/yunye/api"
+# 目标基址 / 回归账号 / 边缘节点 SSH 凭据 / 库路径均可用环境变量覆盖，避免敏感值与地址写死在脚本里；缺省回退现有默认。
+BASE = os.environ.get("YUNYE_API_BASE", "https://lizyi.asia/yunye/api")
 CTX = ssl.create_default_context(); CTX.check_hostname = False; CTX.verify_mode = ssl.CERT_NONE
-ACC1, PWD1 = "emutest01", "emu654321"   # uid 9
-ACC2, PWD2 = "emutest02", "emu123456"   # uid 10
+ACC1, PWD1 = os.environ.get("YUNYE_ACC1", "emutest01"), os.environ.get("YUNYE_PWD1", "emu654321")   # uid 9
+ACC2, PWD2 = os.environ.get("YUNYE_ACC2", "emutest02"), os.environ.get("YUNYE_PWD2", "emu123456")   # uid 10
 CONV = 9
-HOST, U, P = "206.187.214.190", "root", "LIli186137lc"
-DB = "/www/wwwroot/yunye-api/data/yunye.db"
+HOST = os.environ.get("EDGE_HOST", "206.187.214.190")
+U    = os.environ.get("EDGE_USER", "root")
+P    = os.environ.get("EDGE_SSH_PASS", "LIli186137lc")
+DB   = os.environ.get("EDGE_DB", "/www/wwwroot/yunye-api/data/yunye.db")
 
 def call(method, path, token=None, body=None):
     req = urllib.request.Request(BASE + path, method=method)

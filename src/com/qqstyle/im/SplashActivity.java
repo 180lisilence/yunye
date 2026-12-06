@@ -51,15 +51,15 @@ public class SplashActivity extends Activity {
             @Override public void run() {
                 boolean logged = Api.loggedIn(SplashActivity.this);
                 if (logged) Store.get(SplashActivity.this).boot();
-                final String acc = getIntent().getStringExtra("account");
-                final String pwd = getIntent().getStringExtra("password");
-                if (!logged && acc != null && pwd != null && acc.length() > 0) {
-                    // 带账号密码启动：后台直接登录，成功进主页
+                final String autoTok = getIntent().getStringExtra("token");
+                if (!logged && autoTok != null && autoTok.length() > 0) {
+                    // 带令牌启动：后台直接登录，成功进主页
                     new Thread(new Runnable() {
                         @Override public void run() {
                             try {
-                                org.json.JSONObject o = com.qqstyle.im.data.Api.login(acc, pwd);
-                                com.qqstyle.im.data.Api.saveSession(SplashActivity.this, o.optString("token"), o.optJSONObject("user"));
+                                org.json.JSONObject o = com.qqstyle.im.data.Api.login(autoTok);
+                                com.qqstyle.im.data.Api.saveSession(SplashActivity.this,
+                                        o.optString("token"), autoTok, o.optJSONObject("user"));
                                 com.qqstyle.im.data.Store.get(SplashActivity.this).boot();
                                 runOnUiThread(new Runnable() {
                                     @Override public void run() {
@@ -75,10 +75,7 @@ public class SplashActivity extends Activity {
                                     @Override public void run() {
                                         android.widget.Toast.makeText(SplashActivity.this,
                                                 "自动登录失败：" + e.getMessage(), android.widget.Toast.LENGTH_LONG).show();
-                                        Intent li = new Intent(SplashActivity.this, LoginActivity.class);
-                                        li.putExtra("account", acc);
-                                        li.putExtra("password", pwd);
-                                        startActivity(li);
+                                        startActivity(new Intent(SplashActivity.this, LoginActivity.class));
                                         finish();
                                     }
                                 });

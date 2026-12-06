@@ -21,9 +21,12 @@ public final class Api {
 
     public static final String[] BASE = {
             "https://lizyi.asia/yunye/api/",
-            "http://206.187.214.190/yunye/api/",
-            "http://lizyi.asia/yunye/api/"
+            "http://206.187.214.190/yunye/api/"
     };
+
+    /** 官网入口（应用市场外的统一介绍/下载页），全工程唯一出处，避免多处写死域名。 */
+    public static final String OFFICIAL_URL = "https://lizyi.asia/yunye/official/";
+
     private static int baseIdx = 0;
 
     /** 用户在设置页填的自定义服务器地址（逃生口）：域名/IP 被墙、换机房、走备用通道时用。 */
@@ -111,6 +114,25 @@ public final class Api {
         return sp(c).getString("avatar", "");
     }
 
+    /** 长期登录令牌（注册/补发时服务端下发，退出登录保留，注销才清除）。 */
+    public static String loginToken(Context c) {
+        String enc = sp(c).getString("loginTokenE", "");
+        if (enc.length() > 0) {
+            String t = Secure.decrypt(c, enc);
+            if (t.length() > 0) return t;
+        }
+        return sp(c).getString("loginToken", "");
+    }
+
+    /** 角色：admin / user。 */
+    public static String role(Context c) {
+        return sp(c).getString("role", "user");
+    }
+
+    public static boolean isAdmin(Context c) {
+        return "admin".equals(role(c));
+    }
+
     public static boolean loggedIn(Context c) {
         return token(c).length() > 0 && uid(c) > 0;
     }
@@ -119,28 +141,34 @@ public final class Api {
         return c.getSharedPreferences("yunye", Context.MODE_PRIVATE);
     }
 
-    public static void saveSession(Context c, String token, JSONObject user) {
+    public static void saveSession(Context c, String sessionToken, String loginToken, JSONObject user) {
         SharedPreferences.Editor e = sp(c).edit();
-        String enc = Secure.encrypt(c, token);
+        String enc = Secure.encrypt(c, sessionToken);
         if (enc != null) { e.putString("tokenE", enc); e.remove("token"); }
-        else e.putString("token", token);
+        else e.putString("token", sessionToken);
+        if (loginToken != null && loginToken.length() > 0) {
+            String lt = Secure.encrypt(c, loginToken);
+            if (lt != null) { e.putString("loginTokenE", lt); e.remove("loginToken"); }
+            else e.putString("loginToken", loginToken);
+        }
         e.putLong("uid", user.optLong("id", 0));
         e.putString("nickname", user.optString("nickname", "云烨用户"));
         e.putString("account", user.optString("account"));
+        e.putString("role", user.optString("role", "user"));
         e.putInt("color", user.optInt("color", 0xFF3B7BFF));
         e.putString("avatar", user.optString("avatar", ""));
         e.apply();
     }
 
     /**
-     * 退出登录：只清会话凭证（token/uid），保留账号、昵称、头像、头像色等展示信息，
-     * 下次回到登录页仍可显示「上次登录的账号」供一键登录。
+     * 退出登录：只清会话凭证（session token/uid），保留长期登录令牌与昵称/头像等展示信息，
+     * 下次回到登录页可凭令牌静默换回会话。
      */
     public static void clearSession(Context c) {
         sp(c).edit().remove("tokenE").remove("token").remove("uid").apply();
     }
 
-    /** 完全清除本地资料（注销账号/彻底切换时用）：会话与展示信息一并清空。 */
+    /** 完全清除本地资料（注销令牌/彻底切换时用）：会话、长期令牌与展示信息一并清空。 */
     public static void wipeSession(Context c) {
         sp(c).edit().clear().apply();
     }
@@ -173,13 +201,13 @@ public final class Api {
                 .remove("last_avatar").remove("last_color").apply();
     }
 
-    /** 登录态失效时用记住的账号密码静默重登，成功返回 true。 */
+    /** 登录态失效时用本地长期令牌静默换回会话，成功返回 true。 */
     public static boolean relogin(Context c) {
-        String a = Prefs.acc(c), p = Prefs.pwd(c);
-        if (a.length() == 0 || p.length() == 0) return false;
+        String lt = loginToken(c);
+        if (lt.length() == 0) return false;
         try {
-            JSONObject o = login(a, p);
-            saveSession(c, o.optString("token"), o.optJSONObject("user"));
+            JSONObject o = login(lt);
+            saveSession(c, o.optString("token"), lt, o.optJSONObject("user"));
             return true;
         } catch (Exception e) {
             return false;
@@ -196,9 +224,9 @@ public final class Api {
         return e instanceof ApiException && ((ApiException) e).reason != null ? ((ApiException) e).reason : "";
     }
 
-    /** 本机是否还留着可静默重登的账号密码。 */
+    /** 本机是否还留着可静默重登的长期令牌。 */
     public static boolean hasCred(Context c) {
-        return Prefs.acc(c).length() > 0 && Prefs.pwd(c).length() > 0;
+        return loginToken(c).length() > 0;
     }
 
     /** 登录态自检：有 token 但服务端不认时返回 false。 */
@@ -214,8 +242,9 @@ public final class Api {
 
     /* ---------------- 鉴权 ---------------- */
 
-    public static JSONObject login(String account, String password) throws IOException, JSONException {
-        return post("login", new JSONObject().put("account", account).put("password", password)
+    /** 凭长期令牌登录，换取本次会话凭证。 */
+    public static JSONObject login(String loginToken) throws IOException, JSONException {
+        return post("login", new JSONObject().put("token", loginToken)
                 .put("device", deviceLabel()), null);
     }
 
@@ -228,8 +257,9 @@ public final class Api {
         return (mo.toLowerCase().startsWith(m.toLowerCase()) ? mo : m + " " + mo).trim();
     }
 
-    public static JSONObject register(String account, String password, String nickname) throws IOException, JSONException {
-        return post("register", new JSONObject().put("account", account).put("password", password)
+    /** 凭一次性准入口令注册，返回长期令牌 loginToken 与会话凭证。 */
+    public static JSONObject register(String invite, String nickname) throws IOException, JSONException {
+        return post("register", new JSONObject().put("invite", invite)
                 .put("nickname", nickname).put("device", deviceLabel()), null);
     }
 
@@ -315,6 +345,16 @@ public final class Api {
 
     /* ---------------- 媒体与好友/群（1.9.0） ---------------- */
 
+    /** 暴露当前生效的基址序列（自定义优先 + 内置轮转），供更新器等模块复用，避免第二份写死的服务器地址。 */
+    public static String[] basesPublic() { return bases(); }
+
+    /** 从内置首条基址推导站点 origin，作为最后兜底，不在此重复写死主域名。 */
+    private static String fallbackOrigin() {
+        String b = BASE[0];
+        int i = b.indexOf("/yunye/api/");
+        return i > 0 ? b.substring(0, i) : b;
+    }
+
     /** 从当前基址推导站点 origin，避免媒体链接硬编码主域名。 */
     private static String currentOrigin() {
         for (String b : bases()) {
@@ -323,7 +363,7 @@ public final class Api {
                 return i > 0 ? b.substring(0, i) : b;
             }
         }
-        return "https://lizyi.asia";
+        return fallbackOrigin();
     }
 
     /** 由 API 基址推导 WebSocket 地址：https→wss、http→ws，路径 /yunye/ws，带 token 与 since 游标。 */
@@ -571,6 +611,26 @@ public final class Api {
 
     public static void kickSession(Context c, String token) throws IOException, JSONException {
         post("sessions/kick", new JSONObject().put("token", token), token(c));
+    }
+
+    /** 注销当前长期令牌（账号与数据保留）：令牌作废、清空该账号会话。 */
+    public static void revokeToken(Context c) throws IOException, JSONException {
+        post("me/revoke-token", new JSONObject(), token(c));
+    }
+
+    /** 管理员：注册人数 / 在线人数。 */
+    public static JSONObject adminStats(Context c) throws IOException, JSONException {
+        return get("admin/stats", token(c));
+    }
+
+    /** 管理员：发放一次性准入口令（24 小时有效）。 */
+    public static JSONObject adminInvite(Context c) throws IOException, JSONException {
+        return post("admin/invite", new JSONObject(), token(c));
+    }
+
+    /** 管理员：为指定用户补发新令牌，旧令牌直接作废。 */
+    public static JSONObject adminIssueToken(Context c, long uid) throws IOException, JSONException {
+        return post("admin/issue-token", new JSONObject().put("uid", uid), token(c));
     }
 
     /** 带业务码的异常：界面据此给出中文提示。 */

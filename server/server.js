@@ -9,16 +9,18 @@ const express = require('express');
 const Database = require('better-sqlite3');
 const { WebSocketServer } = require('ws');
 
-const PORT = 3210;
-const DATA_DIR = path.join(__dirname, 'data');
+const PORT = Number(process.env.PORT || 3210);
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const db = new Database(path.join(DATA_DIR, 'yunye.db'));
 db.pragma('journal_mode = WAL');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS users(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT UNIQUE NOT NULL, pass TEXT NOT NULL,
-  nickname TEXT NOT NULL, color INTEGER NOT NULL DEFAULT -12379877, created_at INTEGER NOT NULL);
+  id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT UNIQUE NOT NULL, pass TEXT NOT NULL DEFAULT '',
+  nickname TEXT NOT NULL, color INTEGER NOT NULL DEFAULT -12379877, created_at INTEGER NOT NULL,
+  role TEXT NOT NULL DEFAULT 'user', login_token TEXT, token_status TEXT NOT NULL DEFAULT 'active',
+  last_ip TEXT, last_dev TEXT, last_at INTEGER);
 CREATE TABLE IF NOT EXISTS sessions(
   token TEXT PRIMARY KEY, uid INTEGER NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS convs(
@@ -39,8 +41,8 @@ db.exec('CREATE TABLE IF NOT EXISTS typing(conv INTEGER, uid INTEGER, at INTEGER
 
 const now = () => Date.now();
 
-/* 第二批：字段迁移（幂等） */
-const FILES_DIR = '/www/wwwroot/yunye/files';
+/* 第二批：字段迁移（幂等）。上传目录可用环境变量 FILES_DIR 覆盖，默认落到进程目录下 files/。 */
+const FILES_DIR = process.env.FILES_DIR || path.join(__dirname, 'files');
 fs.mkdirSync(FILES_DIR, { recursive: true });
 /* 上传文件归属记录：/api/file 按「本人上传」或「所在会话成员」放行 */
 db.exec(`CREATE TABLE IF NOT EXISTS files(
@@ -57,6 +59,18 @@ addCol('messages', 'media_name', 'TEXT');
 addCol('messages', 'media_size', 'INTEGER');
 addCol('messages', 'media_dur', 'INTEGER');
 addCol('convs', 'announce', 'TEXT');
+/* 令牌制账号体系迁移：角色 / 长期登录令牌 / 令牌状态 / 最近登录设备与 IP */
+addCol('users', 'role', "TEXT NOT NULL DEFAULT 'user'");
+addCol('users', 'login_token', 'TEXT');
+addCol('users', 'token_status', "TEXT NOT NULL DEFAULT 'active'");
+addCol('users', 'last_ip', 'TEXT');
+addCol('users', 'last_dev', 'TEXT');
+addCol('users', 'last_at', 'INTEGER');
+/* 一次性准入口令：24 小时有效，用后作废 */
+db.exec(`CREATE TABLE IF NOT EXISTS invite_codes(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT UNIQUE NOT NULL,
+  role TEXT NOT NULL DEFAULT 'user', status TEXT NOT NULL DEFAULT 'unused',
+  used_by INTEGER, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, used_at INTEGER);`);
 db.exec(`CREATE TABLE IF NOT EXISTS friendships(
   a INTEGER NOT NULL, b INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
   created_at INTEGER NOT NULL, PRIMARY KEY(a,b));`);
@@ -88,6 +102,21 @@ const checkAndUpgrade = (row, p) => {
   return true;
 };
 const token = () => crypto.randomBytes(24).toString('hex');
+
+/* 令牌/口令字符集：大小写字母 + 数字（去除易混淆字符可选，自用保留全集） */
+const TOKEN_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+const randStr = (len) => {
+  const buf = crypto.randomBytes(len);
+  let out = '';
+  for (let i = 0; i < len; i++) out += TOKEN_CHARS[buf[i] % TOKEN_CHARS.length];
+  return out;
+};
+/** 长期登录令牌：20 位，大小写字母+数字。 */
+const genLoginToken = () => randStr(20);
+/** 准入口令：12 位，一次性、24h 有效。 */
+const genInviteCode = () => randStr(12);
+/** 口令有效期：24 小时。 */
+const INVITE_TTL = 24 * 3600 * 1000;
 
 /** 口令强度：≥6 位且同时含字母与数字。 */
 const strongPassword = (p) => typeof p === 'string' && p.length >= 6 && p.length <= 64
@@ -135,9 +164,12 @@ const SESS_TTL = 180 * 24 * 3600 * 1000;
 const q = {
   user: db.prepare('SELECT * FROM users WHERE account = ?'),
   uid: db.prepare('SELECT * FROM users WHERE id = ?'),
-  insUser: db.prepare('INSERT INTO users(account,pass,nickname,color,created_at) VALUES(?,?,?,?,?)'),
+  byLoginToken: db.prepare("SELECT * FROM users WHERE login_token = ? AND token_status='active'"),
+  insUser: db.prepare('INSERT INTO users(account,pass,nickname,color,created_at,role,login_token,token_status) VALUES(?,?,?,?,?,?,?,?)'),
   insSess: db.prepare('INSERT INTO sessions(token,uid,created_at) VALUES(?,?,?)'),
-  sess: db.prepare('SELECT s.token,s.uid,s.created_at,s.seen_at,u.account,u.nickname,u.color FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token = ?'),
+  sess: db.prepare('SELECT s.token,s.uid,s.created_at,s.seen_at,u.account,u.nickname,u.color,u.role,u.login_token FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token = ?'),
+  inviteByCode: db.prepare('SELECT * FROM invite_codes WHERE code = ?'),
+  insInvite: db.prepare("INSERT INTO invite_codes(code,role,status,expires_at,created_at) VALUES(?,?,'unused',?,?)"),
   delSess: db.prepare('DELETE FROM sessions WHERE token = ?'),
   convs: db.prepare(`SELECT c.* FROM convs c JOIN conv_members m ON m.conv=c.id WHERE m.uid=? ORDER BY c.created_at DESC`),
   conv: db.prepare('SELECT * FROM convs WHERE id = ?'),
@@ -177,7 +209,7 @@ const seed = () => {
       else { seedPass = crypto.randomBytes(4).toString('hex') + 'a1'; fs.writeFileSync(f, seedPass, { mode: 0o600 }); }
     } catch (e) { seedPass = crypto.randomBytes(4).toString('hex') + 'a1'; }
   }
-  const mk = (acc, nick, color) => q.insUser.run(acc, hashPassword(seedPass), nick, color, t).lastInsertRowid;
+  const mk = (acc, nick, color) => q.insUser.run(acc, hashPassword(seedPass), nick, color, t, 'user', null, 'revoked').lastInsertRowid;
   const yunye = mk('yunye', '云烨用户', -12815617);
   const zhang = mk('zhang', '张宇航', -8631041);
   const mama = mk('mama', '妈妈', -35789);
@@ -202,6 +234,21 @@ const seed = () => {
   console.log('[seed] 已创建演示账号 yunye/zhang/mama/chenchen（口令见环境变量 SEED_PASS 或 data/.seedpass）');
 };
 seed();
+
+/* 唯一管理员令牌初始化：全系统仅一个 admin 角色账号。
+   令牌优先取环境变量 ADMIN_TOKEN；未配置时用占位值 N2YJ7fng8kYmTYcXPYWK，
+   待管理员正式令牌确认后通过环境变量下发或在此替换。 */
+const ADMIN_TOKEN = String(process.env.ADMIN_TOKEN || 'N2YJ7fng8kYmTYcXPYWK').trim();
+const ensureAdmin = () => {
+  const existAdmin = db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").get();
+  if (existAdmin) return;
+  const acc = 'admin';
+  const nick = '管理员';
+  const t = now();
+  const uid = q.insUser.run(acc, '', nick, -12815617, t, 'admin', ADMIN_TOKEN, 'active').lastInsertRowid;
+  console.log('[seed] 已初始化唯一管理员账号 admin（登录令牌见环境变量 ADMIN_TOKEN 或占位值）');
+};
+ensureAdmin();
 
 /* ---------------- HTTP ---------------- */
 const app = express();
@@ -238,7 +285,7 @@ const auth = (req) => {
   if (ts - seen > 60000) {
     try { db.prepare('UPDATE sessions SET seen_at=? WHERE token=?').run(ts, t); } catch (e) {}
   }
-  return { token: t, uid: s.uid, nickname: s.nickname, account: s.account, color: s.color, since: s.created_at, seen };
+  return { token: t, uid: s.uid, nickname: s.nickname, account: s.account, color: s.color, role: s.role || 'user', loginToken: s.login_token || '', since: s.created_at, seen };
 };
 
 const need = (req, res) => {
@@ -252,40 +299,110 @@ const need = (req, res) => {
   return u;
 };
 
+/** 管理员鉴权：在登录态基础上要求 role=admin。 */
+const needAdmin = (req, res) => {
+  const u = need(req, res);
+  if (!u) return null;
+  if (u.role !== 'admin') {
+    res.status(403).json({ error: 'forbidden', hint: '仅管理员可用' });
+    return null;
+  }
+  return u;
+};
+
 app.get('/api/health', (req, res) => res.json({ ok: true, time: now(), users: db.prepare('SELECT COUNT(*) n FROM users').get().n }));
 
 app.post('/api/register', wrap((req, res) => {
   if (hitLimit('reg:' + clientIp(req), 5, 10 * 60 * 1000)) return tooMany(res, 600);
-  const account = String(req.body.account || '').trim();
-  const password = String(req.body.password || '');
-  const nickname = String(req.body.nickname || '').trim().replace(/\s+/g, ' ').slice(0, 20) || account;
-  if (!validAccount(account)) return res.status(400).json({ error: 'bad-account', hint: '账号仅支持字母、数字、下划线，2-20 位' });
-  if (!strongPassword(password)) return res.status(400).json({ error: 'weak-password', hint: '密码至少 6 位，需同时包含字母和数字' });
-  if (q.user.get(account)) return res.status(409).json({ error: 'exists', hint: '该账号已注册' });
+  const invite = String(req.body.invite || '').trim();
+  const nickname = String(req.body.nickname || '').trim().replace(/\s+/g, ' ').slice(0, 20) || '云烨用户';
+  if (!invite) return res.status(400).json({ error: 'bad-invite', hint: '请输入准入口令' });
+  const code = q.inviteByCode.get(invite);
+  if (!code) return res.status(400).json({ error: 'bad-invite', hint: '准入口令无效' });
+  if (code.status !== 'unused') return res.status(409).json({ error: 'invite-used', hint: '该口令已被使用' });
+  if (now() > code.expires_at) return res.status(400).json({ error: 'invite-expired', hint: '口令已过期，请联系管理员重新发放' });
   const colors = [-12815617, -8631041, -35789, -1082740, -6717517, -15331981];
-  const color = colors[Math.abs(account.split('').reduce((a, c) => a + c.charCodeAt(0), 0)) % colors.length];
-  const uid = q.insUser.run(account, hashPassword(password), nickname, color, now()).lastInsertRowid;
-  db.prepare('INSERT OR IGNORE INTO wallet(uid,balance) VALUES(?,100000)').run(uid);
-  const t = token(); q.insSess.run(t, uid, now());
-  saveDev(t, req);
-  res.json({ token: t, user: { id: Number(uid), account, nickname, color } });
+  const color = colors[Math.abs(nickname.split('').reduce((a, c) => a + c.charCodeAt(0), 0)) % colors.length];
+  const tx = db.transaction(() => {
+    const account = 'U' + randStr(8).toUpperCase();
+    const loginToken = genLoginToken();
+    const uid = q.insUser.run(account, '', nickname, color, now(), code.role, loginToken, 'active').lastInsertRowid;
+    db.prepare('INSERT OR IGNORE INTO wallet(uid,balance) VALUES(?,100000)').run(uid);
+    db.prepare("UPDATE invite_codes SET status='used', used_by=?, used_at=? WHERE id=?").run(uid, now(), code.id);
+    const sess = token();
+    q.insSess.run(sess, uid, now());
+    return { uid, account, loginToken, sess };
+  });
+  const r = tx();
+  saveDev(r.sess, req);
+  db.prepare('UPDATE users SET last_ip=?, last_dev=?, last_at=? WHERE id=?')
+    .run(clientIp(req), String(req.body.device || '').slice(0, 48), now(), r.uid);
+  res.json({ loginToken: r.loginToken, token: r.sess, user: { id: Number(r.uid), account: r.account, nickname, color, role: code.role } });
 }));
 
 app.post('/api/login', wrap((req, res) => {
-  const account = String(req.body.account || '').trim();
-  const password = String(req.body.password || '');
+  const loginToken = String(req.body.token || '').trim();
   if (hitLimit('login-ip:' + clientIp(req), 60, 10 * 60 * 1000)) return tooMany(res, 600);
-  if (hitLimit('login-acc:' + account, 15, 10 * 60 * 1000)) return tooMany(res, 600);
-  const u = q.user.get(account);
-  if (!u || !checkAndUpgrade(u, password)) return res.status(401).json({ error: 'bad-credential', hint: '账号或密码不对' });
-  const t = token(); q.insSess.run(t, u.id, now());
-  saveDev(t, req);
-  res.json({ token: t, user: { id: u.id, account: u.account, nickname: u.nickname, color: u.color } });
+  if (hitLimit('login-tok:' + loginToken, 15, 10 * 60 * 1000)) return tooMany(res, 600);
+  if (!loginToken) return res.status(401).json({ error: 'bad-credential', hint: '请输入登录令牌' });
+  const u = q.byLoginToken.get(loginToken);
+  if (!u) return res.status(401).json({ error: 'bad-credential', hint: '令牌无效或已注销' });
+  const ip = clientIp(req);
+  const dev = String(req.body.device || '').trim().slice(0, 48);
+  const relocated = !!(u.last_ip && u.last_ip !== ip);
+  // 重复登录：踢掉该账号其它在线会话，并通知旧端下线
+  kickOtherSessions(u.id);
+  const sess = token();
+  q.insSess.run(sess, u.id, now());
+  saveDev(sess, req);
+  db.prepare('UPDATE users SET last_ip=?, last_dev=?, last_at=? WHERE id=?').run(ip, dev, now(), u.id);
+  res.json({ token: sess, user: { id: u.id, account: u.account, nickname: u.nickname, color: u.color, role: u.role }, relocated });
 }));
 
 app.post('/api/logout', wrap((req, res) => {
   const u = auth(req); if (u) q.delSess.run(u.token);
   res.json({ ok: true });
+}));
+
+/** 注销当前长期令牌（账号与数据保留）：令牌作废、清空该账号全部会话。 */
+app.post('/api/me/revoke-token', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  db.prepare("UPDATE users SET login_token=NULL, token_status='revoked' WHERE id=?").run(u.uid);
+  db.prepare('DELETE FROM sessions WHERE uid=?').run(u.uid);
+  kickOtherSessions(u.uid);
+  res.json({ ok: true });
+}));
+
+/* ---------------- 管理员后台（仅 role=admin） ---------------- */
+
+/** 统计：累计注册人数 + 当前在线人数（活跃会话去重 uid）。 */
+app.get('/api/admin/stats', wrap((req, res) => {
+  const me = needAdmin(req, res); if (!me) return;
+  const registered = db.prepare('SELECT COUNT(*) n FROM users').get().n;
+  const online = db.prepare('SELECT COUNT(DISTINCT uid) n FROM sessions').get().n;
+  res.json({ registered, online });
+}));
+
+/** 发放一次性准入口令：24 小时有效；管理员令牌唯一，口令只发普通用户。 */
+app.post('/api/admin/invite', wrap((req, res) => {
+  const me = needAdmin(req, res); if (!me) return;
+  const code = genInviteCode();
+  const expiresAt = now() + INVITE_TTL;
+  q.insInvite.run(code, 'user', expiresAt, now());
+  res.json({ code, expiresAt, ttl: INVITE_TTL });
+}));
+
+/** 为指定用户补发新令牌：旧令牌直接作废，清空旧会话并踢下线。 */
+app.post('/api/admin/issue-token', wrap((req, res) => {
+  const me = needAdmin(req, res); if (!me) return;
+  const uid = Number(req.body.uid || 0);
+  const row = uid > 0 ? q.uid.get(uid) : null;
+  if (!row) return res.status(404).json({ error: 'no-user', hint: '找不到该用户' });
+  const loginToken = genLoginToken();
+  db.prepare("UPDATE users SET login_token=?, token_status='active' WHERE id=?").run(loginToken, row.id);
+  db.prepare('DELETE FROM sessions WHERE uid=?').run(row.id);
+  kickOtherSessions(row.id);
+  res.json({ loginToken, user: { id: row.id, account: row.account, nickname: row.nickname, color: row.color, role: row.role } });
 }));
 
 app.get('/api/conversations', wrap((req, res) => {
@@ -926,7 +1043,7 @@ app.post('/api/favs/clear', wrap((req, res) => {
 app.get('/api/me', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
   const row = q.uid.get(u.uid);
-  res.json({ user: { id: row.id, account: row.account, nickname: row.nickname, color: row.color, avatar: row.avatar || '' } });
+  res.json({ user: { id: row.id, account: row.account, nickname: row.nickname, color: row.color, avatar: row.avatar || '', role: row.role || 'user' } });
 }));
 
 app.post('/api/me/profile', wrap((req, res) => {
@@ -1227,11 +1344,27 @@ app.post('/api/wallet/accept', wrap((req, res) => {
 /* ---------------- WebSocket /ws ---------------- */
 const wss = new WebSocketServer({ server, path: '/ws' });
 const sockets = new Map();
+
+/** 踢掉指定账号的其它在线 WebSocket：通知旧端下线并断开。 */
+function kickOtherSessions(uid) {
+  for (const [ws, sess] of sockets) {
+    if (sess.uid !== uid) continue;
+    try { ws.send(JSON.stringify({ type: 'kicked', reason: 'relogin' })); ws.close(4002, 'relogin'); } catch (e) {}
+    sockets.delete(ws);
+  }
+}
+
 wss.on('connection', (ws, req) => {
   const url = new URL(req.url, 'http://localhost');
   const t = url.searchParams.get('token') || '';
   const s = q.sess.get(t);
   if (!s) { ws.close(4001, 'unauthorized'); return; }
+  // 与 HTTP 鉴权一致：超期会话视为失效，删除并拒绝建连
+  const seen = s.seen_at || s.created_at || 0;
+  if (now() - seen > SESS_TTL) {
+    try { db.prepare('DELETE FROM sessions WHERE token=?').run(t); } catch (e) {}
+    ws.close(4001, 'unauthorized'); return;
+  }
   const sess = { uid: s.uid, since: Number(url.searchParams.get('since')) || 0 };
   sockets.set(ws, sess);
   ws.send(JSON.stringify({ type: 'hello', uid: s.uid }));

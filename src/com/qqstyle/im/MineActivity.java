@@ -134,7 +134,7 @@ public class MineActivity extends Activity {
             @Override public void onClick(View v) {
                 try {
                     c.startActivity(new Intent(Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://lizyi.asia/yunye/official/")));
+                            android.net.Uri.parse(com.qqstyle.im.data.Api.OFFICIAL_URL)));
                 } catch (Exception e) {
                     Toast.makeText(c, "没有可用浏览器", Toast.LENGTH_SHORT).show();
                 }

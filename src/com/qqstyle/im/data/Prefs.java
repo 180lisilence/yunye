@@ -36,15 +36,17 @@ public final class Prefs {
         return m == 1;
     }
 
-    /** 记住账号密码（AES-GCM 加密后落盘）：仅用于登录态被服务端踢掉后静默重登。 */
+    /** 记住账号密码（AES-GCM 加密后落盘）：仅用于登录态被服务端踢掉后静默重登。
+     *  口令绝不落明文：Keystore 加密失败时清空口令，下次登录重新输入；账号是标识符，加密失败可明文保留。 */
     public static void cred(Context c, String account, String password) {
+        android.content.SharedPreferences.Editor e = sp(c).edit();
         String ea = Secure.encrypt(c, account);
         String ep = Secure.encrypt(c, password);
-        if (ea != null && ep != null) {
-            sp(c).edit().putString("accE", ea).putString("pwdE", ep).remove("acc").remove("pwd").apply();
-        } else {
-            sp(c).edit().putString("acc", account).putString("pwd", password).apply();
-        }
+        if (ea != null) e.putString("accE", ea).remove("acc");
+        else e.putString("acc", account).remove("accE");
+        if (ep != null) e.putString("pwdE", ep).remove("pwd");
+        else e.remove("pwdE").remove("pwd");   // 口令加密失败：不写明文，也不留旧明文
+        e.apply();
     }
 
     public static String acc(Context c) {

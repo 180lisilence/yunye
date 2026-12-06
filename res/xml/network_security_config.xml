@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 默认禁止明文流量，仅系统 CA -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <!-- 仅 IP 直连回退通道允许明文；主域名走 HTTPS，不在明文白名单内 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">206.187.214.190</domain>
+    </domain-config>
+</network-security-config>

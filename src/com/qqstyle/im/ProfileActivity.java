@@ -196,11 +196,6 @@ public class ProfileActivity extends Activity {
                         }
                     }));
             list.addView(Ui.divider(this));
-            list.addView(Widgets.settingRow(this, Ui.Ico.LOCK, 0xFFFF9F43, "修改密码", null,
-                    new View.OnClickListener() {
-                        @Override public void onClick(View v) { changePassword(); }
-                    }));
-            list.addView(Ui.divider(this));
             return;
         }
 
@@ -265,28 +260,6 @@ public class ProfileActivity extends Activity {
                                 });
                             }
                         }, "yunye-nick").start();
-                    }
-                }).setNegativeButton("取消", null).show();
-    }
-
-    private void changePassword() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 20), 0);
-        final EditText oldP = new EditText(this);
-        oldP.setHint("原密码");
-        final EditText newP = new EditText(this);
-        newP.setHint("新密码（至少 6 位）");
-        box.addView(oldP);
-        box.addView(newP);
-        Ui.dialog(this).setTitle("修改密码").setView(box)
-                .setPositiveButton("确定", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        runApi(new ApiCall() {
-                            @Override public void run() throws Exception {
-                                Api.changePassword(ProfileActivity.this, oldP.getText().toString(), newP.getText().toString());
-                            }
-                        }, "密码已修改，其他设备已下线", "修改失败");
                     }
                 }).setNegativeButton("取消", null).show();
     }

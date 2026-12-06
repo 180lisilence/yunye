@@ -1,11 +1,14 @@
-$ErrorActionPreference = 'Continue'
+﻿$ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 $root = $PSScriptRoot
 $repo = Split-Path $root -Parent
-$jdk  = 'D:\TOOL\jdk'
-$bt   = 'D:\TOOL\Android\Sdk\build-tools\35.0.0'
-$aj   = 'D:\Android\Sdk\platforms\android-34\android.jar'
+# 构建机工具路径可用环境变量覆盖；缺省回退到本机默认安装位置。
+$jdk = 'D:\TOOL\jdk'; if ($env:YUNYE_JDK) { $jdk = $env:YUNYE_JDK }
+$bt  = 'D:\TOOL\Android\Sdk\build-tools\35.0.0'; if ($env:YUNYE_BT) { $bt = $env:YUNYE_BT }
+$aj  = 'D:\Android\Sdk\platforms\android-34\android.jar'; if ($env:YUNYE_AJ) { $aj = $env:YUNYE_AJ }
 $zx   = Join-Path $repo 'lib\zxing-core.jar'
+# 签名口令优先取环境变量 YUNYE_KS_PASS，避免口令明文写死在脚本里；未设置时回退现有 keystore 口令以保持离线可构建。
+$ksPass = 'qqstyle123'; if ($env:YUNYE_KS_PASS) { $ksPass = $env:YUNYE_KS_PASS }
 # 版本号唯一来源：AndroidManifest.xml
 $ver  = ([regex]::Match((Get-Content (Join-Path $root 'AndroidManifest.xml') -Raw), 'android:versionName="([^"]+)"').Groups[1].Value)
 $apk  = Join-Path $root ("YunYe-$ver.apk")
@@ -72,11 +75,11 @@ Write-Host '[6/6] 签名'
 $ks = Join-Path $workRoot 'qqstyle.keystore'
 if (-not (Test-Path $ks)) {
     & "$jdk\bin\keytool.exe" -genkeypair -keystore $ks -alias qqstyle -keyalg RSA -keysize 2048 -validity 3650 `
-        -storepass qqstyle123 -keypass qqstyle123 -dname 'CN=QQStyle, O=Lab, C=CN' 2>&1 | Out-String | Write-Host
+        -storepass $ksPass -keypass $ksPass -dname 'CN=QQStyle, O=Lab, C=CN' 2>&1 | Out-String | Write-Host
     if ($LASTEXITCODE -ne 0) { throw 'keytool 失败' }
 }
 $signed = Join-Path $out 'signed.apk'
-& "$bt\apksigner.bat" sign --ks $ks --ks-pass pass:qqstyle123 --key-pass pass:qqstyle123 --ks-key-alias qqstyle `
+& "$bt\apksigner.bat" sign --ks $ks --ks-pass pass:$ksPass --key-pass pass:$ksPass --ks-key-alias qqstyle `
     --out $signed (Join-Path $out 'aligned.apk')
 if ($LASTEXITCODE -ne 0) { throw 'apksigner 失败' }
 Copy-Item $signed $apk -Force

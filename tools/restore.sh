@@ -10,11 +10,12 @@
 # 本脚本只动 /www/wwwroot/yunye-api 与 /www/wwwroot/yunye/files，不改 nginx 与域名。
 set -euo pipefail
 
-API_DIR=/www/wwwroot/yunye-api
-DB_DIR="$API_DIR/data"
-FILE_DIR=/www/wwwroot/yunye/files
-DB="$DB_DIR/yunye.db"
-SVC=yunye-api
+API_DIR="${API_DIR:-/www/wwwroot/yunye-api}"
+DB_DIR="${DB_DIR:-$API_DIR/data}"
+FILE_DIR="${FILE_DIR:-/www/wwwroot/yunye/files}"
+DB="${DB:-$DB_DIR/yunye.db}"
+SVC="${SVC:-yunye-api}"
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:3210/api/health}"
 
 log() { echo "[$(date +%H:%M:%S)] $*"; }
 die() { echo "!! $*" >&2; exit 1; }
@@ -29,7 +30,7 @@ if [ "$1" = "--check" ]; then
     log "用户数：$(sqlite3 "$DB" 'select count(*) from users;')"
     log "消息数：$(sqlite3 "$DB" 'select count(*) from messages;')"
     log "文件数：$(ls "$FILE_DIR" 2>/dev/null | wc -l)"
-    log "health：$(curl -sk -o /dev/null -w '%{http_code}' http://127.0.0.1:3210/api/health)"
+    log "health：$(curl -sk -o /dev/null -w '%{http_code}' "$HEALTH_URL")"
     log "体检完成"
     exit 0
 fi
@@ -58,7 +59,7 @@ log "恢复完成：users=$USERS messages=$MSGS"
 if [ -n "$FILES_TGZ" ] && [ -f "$FILES_TGZ" ]; then
     log "恢复文件目录 $FILES_TGZ"
     mkdir -p "$FILE_DIR"
-    tar xzf "$FILES_TGZ" -C /www/wwwroot/yunye
+    tar xzf "$FILES_TGZ" -C "$(dirname "$FILE_DIR")"
     log "文件数：$(ls "$FILE_DIR" | wc -l)"
 else
     log "未提供 files.tgz，跳过文件目录恢复"
@@ -74,7 +75,7 @@ pm2 save
 
 # ---------- 5. 验收 ----------
 sleep 2
-CODE=$(curl -sk -o /dev/null -w '%{http_code}' http://127.0.0.1:3210/api/health)
+CODE=$(curl -sk -o /dev/null -w '%{http_code}' "$HEALTH_URL")
 log "health=$CODE"
 [ "$CODE" = "200" ] || die "健康检查非 200，查看 pm2 logs $SVC"
 log "恢复完成。DNS / nginx 反代按《服务器下线预案》第四章 Step 4-5 配置。"

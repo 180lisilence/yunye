@@ -23,11 +23,13 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 应用内更新（在线渠道）：
  *   1) 先看本地 update/ 目录（离线调试用）；
- *   2) 再拉服务器 version.json（https://lizyi.asia/yunye/version.json，失败回退 IP 通道）；
+ *   2) 再拉服务器 version.json（基址由 Api.BASE 推导，失败回退备用通道）；
  *   3) 有新版 → 弹框 → 下载 apk 到 cache/apk/update.apk → ApkProvider 交给系统安装器。
  * 覆盖安装，聊天记录与主题设置保留。
  */
@@ -35,11 +37,16 @@ public final class Updater {
 
     private Updater() {}
 
-    /** 更新渠道（按顺序尝试，先域名后 IP 直连） */
-    public static final String[] CHANNEL = {
-            "https://lizyi.asia/yunye/version.json",
-            "http://206.187.214.190/yunye/version.json"
-    };
+    /** 由 API 基址推导各通道 version.json 地址；服务器域名/IP 只在 Api.BASE 维护一处，此处不再写死。 */
+    private static String[] versionChannels() {
+        List<String> out = new ArrayList<String>();
+        for (String b : com.qqstyle.im.data.Api.basesPublic()) {
+            if (b == null || !b.startsWith("http")) continue;
+            String site = b.endsWith("/api/") ? b.substring(0, b.length() - "api/".length()) : b;
+            out.add(site + "version.json");
+        }
+        return out.toArray(new String[0]);
+    }
 
     public static class Info {
         public int code;
@@ -106,7 +113,7 @@ public final class Updater {
 
     /** 在线通道：逐个 URL 拉 version.json，连不上或未命中灰度返回 null。 */
     public static Info remote(Context c) {
-        for (String ch : CHANNEL) {
+        for (String ch : versionChannels()) {
             HttpURLConnection conn = null;
             try {
                 URL u = new URL(ch);

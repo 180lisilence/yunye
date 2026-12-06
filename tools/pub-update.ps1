@@ -1,4 +1,4 @@
-# 一条命令"推送新版本"：改版本号 -> 构建 -> 放到 update/ -> adb 推到手机 -> 重启应用
+﻿# 一条命令"推送新版本"：改版本号 -> 构建 -> 放到 update/ -> adb 推到手机 -> 重启应用
 # 用法：
 #   powershell -ExecutionPolicy Bypass -File <本目录>\pub-update.ps1 -VersionName 1.5.0 -VersionCode 6
 #   powershell -ExecutionPolicy Bypass -File <本目录>\pub-update.ps1 -VersionName 1.5.0 -VersionCode 6 -Note "修了 xx"
@@ -16,7 +16,7 @@ $tools = $PSScriptRoot
 $root = Split-Path $tools -Parent   # qqbase/
 $repo = Split-Path $root -Parent    # 工程根
 $out  = Join-Path $repo 'update'
-$adb  = 'D:\Android\Sdk\platform-tools\adb.exe'
+$adb  = 'D:\Android\Sdk\platform-tools\adb.exe'; if ($env:YUNYE_ADB) { $adb = $env:YUNYE_ADB }
 $manifest = Join-Path $root 'AndroidManifest.xml'
 $build = Join-Path $root 'build.ps1'
 
