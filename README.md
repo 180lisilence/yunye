@@ -1,8 +1,8 @@
-# 云烨（YunYe）2.10.8
+# 云烨（YunYe）
 
 > 自托管的类 QQ 即时通讯应用：Android 原生客户端 + Node.js 服务端 + SQLite，消息、文件、动态全部落在运营者自有服务器，不接第三方推送 / 统计 / 广告 SDK。
 >
-> 当前基线：**2.10.7 / versionCode 62**（2026-12-05）｜包名 `com.qqstyle.im`｜自建市场编号 **8**
+> 当前基线：**2.10.8 / versionCode 63**（2026-12-06）｜包名 `com.qqstyle.im`｜自建市场编号 **8**
 > 仓库：https://github.com/180lisilence/yunye ｜历史安装包：https://github.com/180lisilence/yunye/releases
 
 ## 一、产品定位
