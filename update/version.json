@@ -1,10 +1,10 @@
 {
-  "versionCode": 63,
-  "note": "新版账号体系：凭准入口令注册、长期令牌登录；注销仅作废令牌、聊天记录保留；新增管理员后台（注册/在线人数、发放口令、补发令牌）。",
-  "apk": "YunYe-2.10.8.apk",
-  "sha256": "5f3b1a63d8e4aabd9c6691cac8d3ad527d67c09be405803f009a810bb66eefbd",
+  "versionCode": 64,
+  "note": "移除旧密码修改与账号注销接口（令牌制下已无入口），设置页注销文案对齐令牌语义，清理遗留死代码。",
+  "apk": "YunYe-2.10.9.apk",
+  "sha256": "9d1f0a72d27f4dfe9bac238468e44298592828d99633edfc67d8218f6014ca69",
   "minCode": 53,
-  "size": 632819,
-  "versionName": "2.10.8",
+  "size": 632821,
+  "versionName": "2.10.9",
   "rollout": 100
 }
