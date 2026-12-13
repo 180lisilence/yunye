@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.qqstyle.im"
-    android:versionCode="65"
-    android:versionName="2.10.10">
+    android:versionCode="66"
+    android:versionName="2.10.11">
 
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
 
@@ -67,6 +67,12 @@
         <provider
             android:name=".ApkProvider"
             android:authorities="com.qqstyle.im.apks"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="com.qqstyle.im.share"
             android:exported="false"
             android:grantUriPermissions="true" />
 

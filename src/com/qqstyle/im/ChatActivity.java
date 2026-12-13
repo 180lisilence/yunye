@@ -35,6 +35,7 @@ import com.qqstyle.im.data.Api;
 import com.qqstyle.im.data.Db;
 import com.qqstyle.im.data.MediaUtil;
 import com.qqstyle.im.data.Store;
+import com.qqstyle.im.data.ShareQQ;
 import com.qqstyle.im.ui.Ui;
 import com.qqstyle.im.ui.ThemeManager;
 
@@ -1448,6 +1449,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         items.add("收藏");
         items.add("引用回复");
         items.add("转发");
+        items.add("分享到 QQ");
         items.add("多选");
         items.add("删除");
         final String[] arr = items.toArray(new String[0]);
@@ -1484,6 +1486,8 @@ public class ChatActivity extends Activity implements Store.Listener {
                     renderHistory();
                 } else if (act.equals("转发")) {
                     forward(m);
+                } else if (act.equals("分享到 QQ")) {
+                    ShareQQ.share(ChatActivity.this, m);
                 } else if (act.equals("多选")) {
                     enterSelectMode();
                 }
