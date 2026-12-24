@@ -1,8 +1,8 @@
-# 云烨（YunYe）2.10.10
+# 云烨（YunYe）
 
 > 自托管的类 QQ 即时通讯应用：Android 原生客户端 + Node.js 服务端 + SQLite，消息、文件、动态全部落在运营者自有服务器，不接第三方推送 / 统计 / 广告 SDK。
 >
-> 当前基线：**2.10.9 / versionCode 64**（2026-12-06）｜包名 `com.qqstyle.im`｜自建市场编号 **8**
+> 当前基线：**2.10.14 / versionCode 69**（2026-12-24）｜包名 `com.qqstyle.im`｜自建市场编号 **8**
 > 仓库：https://github.com/180lisilence/yunye ｜历史安装包：https://github.com/180lisilence/yunye/releases
 
 ## 一、产品定位
@@ -57,7 +57,6 @@ tools/
   authz_test.py           # 越权接口自测
   gen_api_doc.py          # 由服务端路由生成 API 文档
   restore.sh / restore_drill.sh   # 正式恢复 / 只读恢复演练
-  wallet_stress.py        # 钱包并发压测
 server/
   server.js               # 服务端主程序（60 条路由）
   package.json
@@ -123,7 +122,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 
 | 账号 | 密码 | uid | 昵称 |
 | --- | --- | --- | --- |
-| `emutest01` | `emu654321` | 9 | 模拟器测试 |
-| `emutest02` | `emu123456` | 10 | 对方测试 |
+| `emutest01` | `***` | 9 | 模拟器测试 |
+| `emutest02` | `***` | 10 | 对方测试 |
 
 私聊 conv=9（成员 9、10）；群 `BB2-UI-Group` conv=5。压测 / 注销一律用新建临时账号，跑完清理。

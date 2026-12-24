@@ -8,7 +8,7 @@ $bt  = 'D:\TOOL\Android\Sdk\build-tools\35.0.0'; if ($env:YUNYE_BT) { $bt = $env
 $aj  = 'D:\Android\Sdk\platforms\android-34\android.jar'; if ($env:YUNYE_AJ) { $aj = $env:YUNYE_AJ }
 $zx   = Join-Path $repo 'lib\zxing-core.jar'
 # 签名口令优先取环境变量 YUNYE_KS_PASS，避免口令明文写死在脚本里；未设置时回退现有 keystore 口令以保持离线可构建。
-$ksPass = 'qqstyle123'; if ($env:YUNYE_KS_PASS) { $ksPass = $env:YUNYE_KS_PASS }
+$ksPass = '${YUNYE_KS_PASS}'; if ($env:YUNYE_KS_PASS) { $ksPass = $env:YUNYE_KS_PASS }
 # 版本号唯一来源：AndroidManifest.xml
 $ver  = ([regex]::Match((Get-Content (Join-Path $root 'AndroidManifest.xml') -Raw), 'android:versionName="([^"]+)"').Groups[1].Value)
 $apk  = Join-Path $root ("YunYe-$ver.apk")

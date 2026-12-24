@@ -165,11 +165,13 @@ public final class Api {
      * 下次回到登录页可凭令牌静默换回会话。
      */
     public static void clearSession(Context c) {
+        tokCache = "";
         sp(c).edit().remove("tokenE").remove("token").remove("uid").apply();
     }
 
     /** 完全清除本地资料（注销令牌/彻底切换时用）：会话、长期令牌与展示信息一并清空。 */
     public static void wipeSession(Context c) {
+        tokCache = "";
         sp(c).edit().clear().apply();
     }
 
@@ -495,6 +497,11 @@ public final class Api {
         post("messages/recall", new JSONObject().put("id", id), token(c));
     }
 
+    /** 编辑自己发的文本消息（服务端限本人、5 分钟内）。 */
+    public static JSONObject editMessage(Context c, long id, String body) throws IOException, JSONException {
+        return post("messages/edit", new JSONObject().put("id", id).put("body", body), token(c));
+    }
+
     public static JSONArray search(Context c, String kw) throws IOException, JSONException {
         return get("search?q=" + enc(kw), token(c)).optJSONArray("messages");
     }
@@ -730,33 +737,37 @@ public final class Api {
     private static JSONObject request(String method, String urlStr, String body, String token, int timeout)
             throws IOException, JSONException {
         HttpURLConnection cn = (HttpURLConnection) new URL(urlStr).openConnection();
-        cn.setRequestMethod(method);
-        cn.setConnectTimeout(8000);
-        cn.setReadTimeout(timeout);
-        cn.setDoInput(true);
-        cn.setRequestProperty("Accept", "application/json");
-        if (token != null && token.length() > 0) cn.setRequestProperty("Authorization", "Bearer " + token);
-        if (body != null) {
-            cn.setDoOutput(true);
-            cn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            OutputStream os = cn.getOutputStream();
-            os.write(body.getBytes("UTF-8"));
-            os.flush();
-            os.close();
+        try {
+            cn.setRequestMethod(method);
+            cn.setConnectTimeout(8000);
+            cn.setReadTimeout(timeout);
+            cn.setDoInput(true);
+            cn.setRequestProperty("Accept", "application/json");
+            if (token != null && token.length() > 0) cn.setRequestProperty("Authorization", "Bearer " + token);
+            if (body != null) {
+                cn.setDoOutput(true);
+                cn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                OutputStream os = cn.getOutputStream();
+                try {
+                    os.write(body.getBytes("UTF-8"));
+                    os.flush();
+                } finally { os.close(); }
+            }
+            int code = cn.getResponseCode();
+            InputStream is = code >= 400 ? cn.getErrorStream() : cn.getInputStream();
+            String text = read(is);
+            if (text.length() == 0) throw new IOException("HTTP " + code);
+            if (!looksJson(text)) {
+                throw new ApiException(code, code >= 500 ? "服务器开小差了，请稍后重试" : "接口返回异常（HTTP " + code + "）");
+            }
+            JSONObject o = new JSONObject(text);
+            if (code >= 400) {
+                throw new ApiException(code, o.optString("hint", o.optString("error")), o.optString("reason", ""));
+            }
+            return o;
+        } finally {
+            cn.disconnect();
         }
-        int code = cn.getResponseCode();
-        InputStream is = code >= 400 ? cn.getErrorStream() : cn.getInputStream();
-        String text = read(is);
-        cn.disconnect();
-        if (text.length() == 0) throw new IOException("HTTP " + code);
-        if (!looksJson(text)) {
-            throw new ApiException(code, code >= 500 ? "服务器开小差了，请稍后重试" : "接口返回异常（HTTP " + code + "）");
-        }
-        JSONObject o = new JSONObject(text);
-        if (code >= 400) {
-            throw new ApiException(code, o.optString("hint", o.optString("error")), o.optString("reason", ""));
-        }
-        return o;
     }
 
     private static JSONObject requestRaw(String urlStr, byte[] data, String token) throws IOException, JSONException {
@@ -765,41 +776,45 @@ public final class Api {
 
     private static JSONObject requestRaw(String urlStr, byte[] data, String token, Progress cb) throws IOException, JSONException {
         HttpURLConnection cn = (HttpURLConnection) new URL(urlStr).openConnection();
-        cn.setRequestMethod("POST");
-        cn.setConnectTimeout(8000);
-        cn.setReadTimeout(60000);
-        cn.setDoOutput(true);
-        cn.setDoInput(true);
-        cn.setRequestProperty("Content-Type", "application/octet-stream");
-        if (token != null && token.length() > 0) cn.setRequestProperty("Authorization", "Bearer " + token);
-        // 定长模式才能边写边报进度，避免整包缓存
-        if (data.length > 0) cn.setFixedLengthStreamingMode(data.length);
-        else cn.setFixedLengthStreamingMode(0);
-        OutputStream os = cn.getOutputStream();
-        int total = data.length;
-        int step = Math.max(2048, total / 50);
-        int sent = 0, lastPct = -1;
-        while (sent < total) {
-            int n = Math.min(step, total - sent);
-            os.write(data, sent, n);
-            sent += n;
-            int pct = (int) ((long) sent * 100L / total);
-            if (cb != null && pct != lastPct) {
-                lastPct = pct;
-                try { cb.on(pct); } catch (Exception ignored) { }
-            }
+        try {
+            cn.setRequestMethod("POST");
+            cn.setConnectTimeout(8000);
+            cn.setReadTimeout(60000);
+            cn.setDoOutput(true);
+            cn.setDoInput(true);
+            cn.setRequestProperty("Content-Type", "application/octet-stream");
+            if (token != null && token.length() > 0) cn.setRequestProperty("Authorization", "Bearer " + token);
+            // 定长模式才能边写边报进度，避免整包缓存
+            if (data.length > 0) cn.setFixedLengthStreamingMode(data.length);
+            else cn.setFixedLengthStreamingMode(0);
+            OutputStream os = cn.getOutputStream();
+            try {
+                int total = data.length;
+                int step = Math.max(2048, total / 50);
+                int sent = 0, lastPct = -1;
+                while (sent < total) {
+                    int n = Math.min(step, total - sent);
+                    os.write(data, sent, n);
+                    sent += n;
+                    int pct = (int) ((long) sent * 100L / total);
+                    if (cb != null && pct != lastPct) {
+                        lastPct = pct;
+                        try { cb.on(pct); } catch (Exception ignored) { }
+                    }
+                }
+                os.flush();
+            } finally { os.close(); }
+            int code = cn.getResponseCode();
+            InputStream is = code >= 400 ? cn.getErrorStream() : cn.getInputStream();
+            String text = read(is);
+            if (text.length() == 0) throw new IOException("HTTP " + code);
+            if (!looksJson(text)) throw new ApiException(code, "接口返回异常（HTTP " + code + "）");
+            JSONObject o = new JSONObject(text);
+            if (code >= 400) throw new ApiException(code, o.optString("hint", o.optString("error")));
+            return o;
+        } finally {
+            cn.disconnect();
         }
-        os.flush();
-        os.close();
-        int code = cn.getResponseCode();
-        InputStream is = code >= 400 ? cn.getErrorStream() : cn.getInputStream();
-        String text = read(is);
-        cn.disconnect();
-        if (text.length() == 0) throw new IOException("HTTP " + code);
-        if (!looksJson(text)) throw new ApiException(code, "接口返回异常（HTTP " + code + "）");
-        JSONObject o = new JSONObject(text);
-        if (code >= 400) throw new ApiException(code, o.optString("hint", o.optString("error")));
-        return o;
     }
 
     /** 网关出错时可能返回 HTML/纯文本，先判断再解析，避免抛出 org.json 的原始报错。 */
@@ -817,8 +832,11 @@ public final class Api {
         ByteArrayOutputStream bo = new ByteArrayOutputStream();
         byte[] buf = new byte[4096];
         int n;
-        while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
-        is.close();
+        try {
+            while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+        } finally {
+            is.close();
+        }
         return new String(bo.toByteArray(), "UTF-8");
     }
 }

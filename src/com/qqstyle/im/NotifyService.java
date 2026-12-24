@@ -114,6 +114,14 @@ public class NotifyService extends Service implements Store.Listener {
         }
     }
 
+    @Override public void onRead(long conv, long uid, long lastId) { }
+
+    @Override public void onRecalled(long conv, long id) { }
+
+    @Override public void onTyping(long conv, long uid, boolean active) { }
+
+    @Override public void onEdited(long conv, long id, String body) { }
+
     private void refreshChannelIfNeeded() {
         if (Build.VERSION.SDK_INT < 26) return;
         boolean snd = com.qqstyle.im.data.Prefs.sound(this);

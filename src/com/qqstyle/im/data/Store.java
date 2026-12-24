@@ -13,6 +13,7 @@ import java.util.Calendar;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * 全局数据仓库：会话列表 + 消息都来自 SQLite，服务端负责广播与多端一致。
@@ -23,25 +24,36 @@ public final class Store {
     /* ---------------- 模型 ---------------- */
 
     public static final class Msg {
+        /** 已发送：服务端回执已确认。 */
+        public static final int STATUS_SENT = 0;
+        /** 发送中：本地乐观插入，等待服务端回执。 */
+        public static final int STATUS_SENDING = 1;
+        /** 发送失败：可点击重发。 */
+        public static final int STATUS_FAILED = 2;
+        /** 发送取消 / 撤回（预留）。 */
+        public static final int STATUS_CANCELED = 3;
+
         public long id, conv, at, mediaSize;
-        public int sender, mediaDur, status;
+        public int sender, mediaDur, status, retry;
         public String senderName, body, kind = "text", mediaUrl, mediaName;
-        public boolean mine, sending;
+        public boolean mine, sending, edited;
 
         public static Msg parse(JSONObject o) {
             Msg m = new Msg();
+            m.status = STATUS_SENT;
             m.id = o.optLong("id");
             m.conv = o.optLong("conv");
             m.sender = o.optInt("from");
             m.senderName = o.optString("fromNick", "");
             m.mine = o.optBoolean("mine");
-            m.body = o.optString("body");
+            m.body = o.optString("body", "");
             m.at = o.optLong("at");
             m.kind = o.optString("kind", "text");
             m.mediaUrl = o.optString("mediaUrl", null);
             m.mediaName = o.optString("mediaName", null);
             m.mediaSize = o.optLong("mediaSize");
             m.mediaDur = o.optInt("mediaDur");
+            m.edited = o.optBoolean("edited");
             return m;
         }
 
@@ -50,12 +62,13 @@ public final class Store {
         /** 会话列表预览文案，与聊天页最后一条一致。 */
         public String preview() {
             if (revoked()) return "[消息已撤回]";
-            if (kind != null && !kind.equals("text") && body.isEmpty()) {
+            String b = body == null ? "" : body;
+            if (kind != null && !kind.equals("text") && b.isEmpty()) {
                 if (kind.equals("image")) return "[图片]";
                 if (kind.equals("voice")) return "[语音]";
                 if (kind.equals("file")) return "[文件]";
             }
-            return body;
+            return b;
         }
     }
 
@@ -96,6 +109,14 @@ public final class Store {
         void onConvsChanged();
         void onNewMessages(List<Msg> msgs);
         void onSyncError(String msg);
+        /** 某成员已读到 lastId（WS 实时回执，旧服务端不发）。 */
+        void onRead(long conv, long uid, long lastId);
+        /** 某条消息被撤回（WS 实时通知）。 */
+        void onRecalled(long conv, long id);
+        /** 对方正在输入/停止（WS 实时通知）。 */
+        void onTyping(long conv, long uid, boolean active);
+        /** 某条文字消息被编辑（WS 实时通知）。 */
+        void onEdited(long conv, long id, String body);
     }
 
     /* ---------------- 单例 ---------------- */
@@ -105,7 +126,7 @@ public final class Store {
     private final Db db;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final List<Conv> convs = new ArrayList<Conv>();
-    private final List<Listener> listeners = new ArrayList<Listener>();
+    private final List<Listener> listeners = new CopyOnWriteArrayList<Listener>();
     private volatile boolean polling = false;
     private volatile boolean authLost = false;
     private volatile String authReason = "";
@@ -238,6 +259,7 @@ public final class Store {
                 syncNow();
                 startPoll();
                 startWs();
+                startPendingResender();
             }
         }, "yunye-boot").start();
     }
@@ -295,6 +317,31 @@ public final class Store {
                 applyIncoming(msgs);
                 for (Msg m : msgs) if (m.id > pollSince) pollSince = m.id;
                 if (ws != null) ws.setSince(pollSince);
+            }
+
+            @Override public void onRead(long conv, long uid, long lastId) {
+                notifyRead(conv, uid, lastId);
+            }
+
+            @Override public void onRecalled(long conv, long id) {
+                // 撤回事件：本地把对应消息置为 recalled，再通知界面重绘
+                db.recallMsg(id);
+                notifyRecalled(conv, id);
+            }
+
+            @Override public void onTyping(long conv, long uid, boolean active) {
+                notifyTyping(conv, uid, active);
+            }
+
+            @Override public void onEdited(long conv, long id, String body) {
+                // 对方编辑了文字消息：落库并刷新会话预览，再通知聊天页重绘
+                db.updateMsgBody(id, body, true);
+                synchronized (convs) {
+                    Conv c = byId(conv);
+                    if (c != null && c.lastId == id) { c.lastPreview = body; db.upsertConv(c); }
+                }
+                notifyConvs();
+                notifyEdited(conv, id, body);
             }
 
             @Override public void onClosed(String reason) {
@@ -417,10 +464,20 @@ public final class Store {
         return sendMedia(conv, "text", body, null, null, 0, 0);
     }
 
+    /** 文字消息正文字数上限，与服务端一致。 */
+    private static final int MAX_BODY = 4000;
+
     /** 发送任意类型（text / image / file / voice）。 */
-    public Msg sendMedia(final long conv, final String kind, final String body,
+    public Msg sendMedia(final long conv, final String kindIn, final String bodyIn,
                          final String mediaUrl, final String mediaName,
                          final long mediaSize, final int mediaDur) {
+        final String kind = kindIn == null ? "text" : kindIn;
+        String body = bodyIn;
+        if ("text".equals(kind)) {
+            if (body == null || body.trim().length() == 0) return null;
+            if (body.length() > MAX_BODY) body = body.substring(0, MAX_BODY);
+        }
+        final String bodyText = body;
         final String clientId = UUID.randomUUID().toString();
         final Msg optimistic = new Msg();
         optimistic.id = -System.currentTimeMillis();
@@ -428,14 +485,14 @@ public final class Store {
         optimistic.sender = (int) Api.uid(ctx);
         optimistic.senderName = Api.nickname(ctx);
         optimistic.mine = true;
-        optimistic.body = body;
+        optimistic.body = bodyText;
         optimistic.kind = kind;
         optimistic.mediaUrl = mediaUrl;
         optimistic.mediaName = mediaName;
         optimistic.mediaSize = mediaSize;
         optimistic.mediaDur = mediaDur;
         optimistic.at = System.currentTimeMillis();
-        optimistic.status = 1;
+        optimistic.status = Msg.STATUS_SENDING;
         db.savePending(optimistic);   // 待发/失败消息存 pending 表，重启后仍可重发
         final List<Msg> one = new ArrayList<Msg>();
         one.add(optimistic);
@@ -447,8 +504,8 @@ public final class Store {
             @Override public void run() {
                 try {
                     JSONObject o = kind.equals("text")
-                            ? Api.send(ctx, conv, body, clientId)
-                            : Api.sendMedia(ctx, conv, kind, body, mediaUrl, mediaName, mediaSize, mediaDur, clientId);
+                            ? Api.send(ctx, conv, bodyText, clientId)
+                            : Api.sendMedia(ctx, conv, kind, bodyText, mediaUrl, mediaName, mediaSize, mediaDur, clientId);
                     Msg real = Msg.parse(o.getJSONObject("message"));
                     db.insertMsg(real);        // 回执直接落库，乐观气泡由界面按 body 匹配移除
                     db.deletePending(optimistic.id);
@@ -468,8 +525,8 @@ public final class Store {
                         @Override public void run() { for (Listener l : listeners) l.onNewMessages(done); }
                     });
                 } catch (Exception e) {
-                    optimistic.status = 2;
-                    db.updatePendingStatus(optimistic.id, 2);
+                    optimistic.status = Msg.STATUS_FAILED;
+                    db.updatePendingStatus(optimistic.id, Msg.STATUS_FAILED);
                     List<Msg> one = new ArrayList<Msg>();
                     one.add(optimistic);
                     final List<Msg> fail = one;
@@ -483,6 +540,65 @@ public final class Store {
             }
         }, "yunye-send").start();
         return optimistic;
+    }
+
+    /* ---------------- 待发消息自动重发 ---------------- */
+
+    /** 失败消息最多自动重发次数，超限保留为失败、等用户手动重发。 */
+    private static final int MAX_RETRY = 3;
+    private volatile boolean resenderStarted = false;
+    private volatile boolean resenderStop = false;
+
+    private synchronized void startPendingResender() {
+        if (resenderStarted) return;
+        resenderStarted = true;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                while (!resenderStop) {
+                    try {
+                        List<Msg> pending = db.loadAllPending();
+                        for (final Msg p : pending) {
+                            if (p.status != Msg.STATUS_FAILED || p.retry >= MAX_RETRY) continue;
+                            dispatchPending(p);
+                        }
+                    } catch (Exception ignored) { }
+                    try { Thread.sleep(15000L); } catch (InterruptedException ie) { return; }
+                }
+            }
+        }, "yunye-resend").start();
+    }
+
+    /** 直接重发一条待发消息，不再插乐观气泡；成功落库，失败累加重试次数。 */
+    private void dispatchPending(final Msg p) {
+        try {
+            JSONObject o = p.kind == null || p.kind.equals("text")
+                    ? Api.send(ctx, p.conv, p.body, null)
+                    : Api.sendMedia(ctx, p.conv, p.kind, p.body, p.mediaUrl, p.mediaName,
+                            p.mediaSize, p.mediaDur, null);
+            Msg real = Msg.parse(o.getJSONObject("message"));
+            db.insertMsg(real);
+            db.deletePending(p.id);
+            synchronized (convs) {
+                Conv c = byId(p.conv);
+                if (c != null && c.lastId != real.id) {
+                    c.lastId = real.id; c.lastAt = real.at; c.lastPreview = real.preview();
+                    c.lastMine = true; c.lastFrom = real.senderName;
+                    if (c.lastId > pollSince) pollSince = c.lastId;
+                    db.upsertConv(c);
+                }
+            }
+            seenIds.add(real.id);
+            notifyConvs();
+            final List<Msg> done = new ArrayList<Msg>();
+            done.add(real);
+            ui.post(new Runnable() {
+                @Override public void run() { for (Listener l : listeners) l.onNewMessages(done); }
+            });
+        } catch (Exception e) {
+            int nr = p.retry + 1;
+            db.setPendingRetry(p.id, nr);
+            if (nr >= MAX_RETRY) db.updatePendingStatus(p.id, Msg.STATUS_FAILED);
+        }
     }
 
     /* ---------------- 会话偏好 / 撤回 / 清空 ---------------- */
@@ -515,6 +631,7 @@ public final class Store {
 
     /** 注销账号后清空本机：消息、会话、收藏全删，避免下一个登录者看到残留。 */
     public void wipeAll() {
+        resenderStop = true;
         db.wipeAll();
         synchronized (convs) { convs.clear(); }
         seenIds.clear();
@@ -568,6 +685,35 @@ public final class Store {
         }, "yunye-recall").start();
     }
 
+    /** 编辑自己的文本消息：成功后本地更新正文与「已编辑」标记，再通知界面重绘。 */
+    public void editMessage(final long conv, final long id, final String bodyIn) {
+        final String body = bodyIn == null ? "" : bodyIn.trim();
+        if (body.length() == 0) { notifyError("内容不能为空"); return; }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    String use = body.length() > MAX_BODY ? body.substring(0, MAX_BODY) : body;
+                    Api.editMessage(ctx, id, use);
+                    db.updateMsgBody(id, body, true);
+                    synchronized (convs) {
+                        Conv c = byId(conv);
+                        if (c != null && c.lastId == id) { c.lastPreview = body; db.upsertConv(c); }
+                    }
+                    notifyConvs();
+                    Msg m = new Msg();
+                    m.id = id; m.conv = conv; m.mine = true; m.body = body; m.kind = "text"; m.edited = true;
+                    final List<Msg> done = new ArrayList<Msg>();
+                    done.add(m);
+                    ui.post(new Runnable() {
+                        @Override public void run() { for (Listener l : listeners) l.onNewMessages(done); }
+                    });
+                } catch (Exception e) {
+                    notifyError(Api.friendly(e));
+                }
+            }
+        }, "yunye-edit").start();
+    }
+
     /** 清空该会话聊天记录（服务端也删，避免换设备又拉回来）。 */
     public void clearConv(final long conv) {
         db.clearMsgs(conv);
@@ -600,6 +746,38 @@ public final class Store {
         ui.post(new Runnable() {
             @Override public void run() {
                 for (Listener l : listeners) l.onSyncError(msg);
+            }
+        });
+    }
+
+    private void notifyRead(final long conv, final long uid, final long lastId) {
+        ui.post(new Runnable() {
+            @Override public void run() {
+                for (Listener l : listeners) l.onRead(conv, uid, lastId);
+            }
+        });
+    }
+
+    private void notifyRecalled(final long conv, final long id) {
+        ui.post(new Runnable() {
+            @Override public void run() {
+                for (Listener l : listeners) l.onRecalled(conv, id);
+            }
+        });
+    }
+
+    private void notifyTyping(final long conv, final long uid, final boolean active) {
+        ui.post(new Runnable() {
+            @Override public void run() {
+                for (Listener l : listeners) l.onTyping(conv, uid, active);
+            }
+        });
+    }
+
+    private void notifyEdited(final long conv, final long id, final String body) {
+        ui.post(new Runnable() {
+            @Override public void run() {
+                for (Listener l : listeners) l.onEdited(conv, id, body);
             }
         });
     }

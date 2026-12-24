@@ -39,6 +39,18 @@ public final class WsClient {
         /** 收到一批服务端消息。 */
         void onMessages(List<Store.Msg> msgs);
 
+        /** 某成员已读到 lastId。 */
+        void onRead(long conv, long uid, long lastId);
+
+        /** 某条消息被撤回。 */
+        void onRecalled(long conv, long id);
+
+        /** 对方正在输入 / 停止。 */
+        void onTyping(long conv, long uid, boolean active);
+
+        /** 某条文字消息被编辑。 */
+        void onEdited(long conv, long id, String body);
+
         /**
          * 连接已断开。
          * reason: "auth" 鉴权被踢（4001，不再重连，走登录态失效流程）；
@@ -59,6 +71,8 @@ public final class WsClient {
     private static final int PING_INTERVAL_MS = 30000;
     private static final int READ_TIMEOUT_MS = 25000;
     private static final int CONNECT_TIMEOUT_MS = 8000;
+    /** 单帧最大载荷 1MB，超出直接断开，避免不可信对端超大帧撑爆内存。 */
+    private static final long MAX_FRAME_BYTES = 1L << 20;
 
     /** 服务端鉴权失败关闭码（server.js: ws.close(4001, 'unauthorized')）。 */
     private static final int CLOSE_UNAUTHORIZED = 4001;
@@ -214,6 +228,7 @@ public final class WsClient {
                     len = 0;
                     for (int k = 0; k < 8; k++) len = (len << 8) | readByte(in);
                 }
+                if (len > MAX_FRAME_BYTES) throw new IOException("ws: frame too large");
 
                 byte[] mask = null;
                 if (masked) { mask = new byte[4]; readN(in, mask, 0, 4); }
@@ -278,6 +293,22 @@ public final class WsClient {
         JSONObject o = new JSONObject(text);
         String type = o.optString("type");
         if ("kicked".equals(type)) throw new WsAuthException(); // 重复登录/注销被踢下线
+        if ("read".equals(type)) {
+            receiver.onRead(o.optLong("conv"), o.optLong("uid"), o.optLong("lastId"));
+            return;
+        }
+        if ("recalled".equals(type)) {
+            receiver.onRecalled(o.optLong("conv"), o.optLong("id"));
+            return;
+        }
+        if ("edited".equals(type)) {
+            receiver.onEdited(o.optLong("conv"), o.optLong("id"), o.optString("body", ""));
+            return;
+        }
+        if ("typing".equals(type)) {
+            receiver.onTyping(o.optLong("conv"), o.optLong("uid"), o.optBoolean("active", true));
+            return;
+        }
         if (!"messages".equals(type)) return; // hello / pong 忽略
         JSONArray a = o.optJSONArray("messages");
         List<Store.Msg> msgs = new ArrayList<Store.Msg>();

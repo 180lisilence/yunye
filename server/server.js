@@ -58,6 +58,7 @@ addCol('messages', 'media_url', 'TEXT');
 addCol('messages', 'media_name', 'TEXT');
 addCol('messages', 'media_size', 'INTEGER');
 addCol('messages', 'media_dur', 'INTEGER');
+addCol('messages', 'edited_at', 'INTEGER');
 addCol('convs', 'announce', 'TEXT');
 /* 令牌制账号体系迁移：角色 / 长期登录令牌 / 令牌状态 / 最近登录设备与 IP */
 addCol('users', 'role', "TEXT NOT NULL DEFAULT 'user'");
@@ -143,7 +144,10 @@ const hitLimit = (key, max, winMs) => {
   let b = rlBuckets.get(key);
   if (!b || b.reset <= t) { b = { n: 0, reset: t + winMs }; rlBuckets.set(key, b); }
   b.n += 1;
-  if (rlBuckets.size > 20000) rlBuckets.clear();
+  if (rlBuckets.size > 20000) {
+    // 容量超限只淘汰已过期桶，绝不清空全部限流桶导致限流整体瞬时失效
+    for (const [k, v] of rlBuckets) if (v.reset <= t) rlBuckets.delete(k);
+  }
   return b.n > max;
 };
 const clientIp = (req) => {
@@ -404,19 +408,38 @@ app.post('/api/admin/issue-token', wrap((req, res) => {
 
 app.get('/api/conversations', wrap((req, res) => {
   const u = need(req, res); if (!u) return;
-  const list = q.convs.all(u.uid).map(c => {
-    const last = q.lastMsg.get(c.id);
-    const lastId = last ? last.id : 0;
-    const r = q.getRead.get(c.id, u.uid);
-    const readId = r ? r.last_id : 0;
-    const unread = q.unread.get(c.id, readId, u.uid).n;
-    const atMe = unread > 0 ? q.atMe.get(c.id, readId, u.uid, '%@' + escLike(u.nickname || '') + '%').n : 0;
-    const fromNick = last ? (q.uid.get(last.sender) || {}).nickname || '' : '';
-    const members = c.type === 'group' ? q.members.all(c.id) : [];
+  const convs = q.convs.all(u.uid);
+  const ids = convs.map(c => c.id);
+  if (ids.length === 0) { res.json({ conversations: [], maxId: 0 }); return; }
+  const ph = ids.map(() => '?').join(',');
+  // 批量取每会话最后一条消息、已读位、成员、最后发送者昵称，消除循环内逐条单查
+  const lastRows = db.prepare(`SELECT m.* FROM messages m JOIN (
+      SELECT conv, MAX(id) mid FROM messages WHERE conv IN (${ph}) GROUP BY conv) x
+    ON x.conv=m.conv AND x.mid=m.id`).all(...ids);
+  const lastMap = {}; for (const m of lastRows) lastMap[m.conv] = m;
+  const readRows = db.prepare(`SELECT conv, last_id FROM reads WHERE uid=? AND conv IN (${ph})`).all(u.uid, ...ids);
+  const readMap = {}; for (const r of readRows) readMap[r.conv] = r.last_id;
+  const memRows = db.prepare(`SELECT u.id,u.account,u.nickname,u.color,m.conv FROM users u
+      JOIN conv_members m ON m.uid=u.id WHERE m.conv IN (${ph})`).all(...ids);
+  const memMap = {}; for (const m of memRows) (memMap[m.conv] = memMap[m.conv] || []).push(m);
+  const senderIds = [...new Set(lastRows.map(m => m.sender))];
+  const nickMap = {};
+  if (senderIds.length) {
+    const sp = senderIds.map(() => '?').join(',');
+    for (const us of db.prepare(`SELECT id, nickname FROM users WHERE id IN (${sp})`).all(...senderIds)) nickMap[us.id] = us.nickname;
+  }
+  const meMention = '%@' + escLike(u.nickname || '') + '%';
+  const list = convs.map(c => {
+    const last = lastMap[c.id] || null;
+    const readId = readMap[c.id] || 0;
+    const unread = last ? q.unread.get(c.id, readId, u.uid).n : 0;
+    const atMe = unread > 0 ? q.atMe.get(c.id, readId, u.uid, meMention).n : 0;
+    const fromNick = last ? (nickMap[last.sender] || '') : '';
+    const members = c.type === 'group' ? (memMap[c.id] || []) : [];
     return {
       id: c.id, type: c.type, name: c.name, color: c.color, group: c.type === 'group',
       last: last ? { id: last.id, body: last.body, from: last.sender, fromNick, at: last.created_at, mine: last.sender === u.uid } : null,
-      unread, atMe, readId, lastId,
+      unread, atMe, readId, lastId: last ? last.id : 0,
       members: members.map(m => ({ id: m.id, name: m.nickname, account: m.account, color: m.color })),
     };
   });
@@ -494,6 +517,7 @@ app.post('/api/read', wrap((req, res) => {
   if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
   const cur = q.getRead.get(conv, u.uid);
   q.setRead.run(conv, u.uid, Math.max(lastId, cur ? cur.last_id : 0));
+  pushToConv(conv, u.uid, { type: 'read', conv, uid: u.uid, lastId });
   wake();
   res.json({ ok: true });
 }));
@@ -504,6 +528,7 @@ app.post('/api/typing', wrap((req, res) => {
   if (!q.member.get(conv, u.uid)) return res.status(403).json({ error: 'not-member' });
   db.prepare('INSERT INTO typing(conv,uid,at) VALUES(?,?,?) ON CONFLICT(conv,uid) DO UPDATE SET at=excluded.at')
     .run(conv, u.uid, now());
+  pushToConv(conv, u.uid, { type: 'typing', conv, uid: u.uid, active: true });
   res.json({ ok: true });
 }));
 
@@ -782,8 +807,26 @@ app.post('/api/messages/recall', wrap((req, res) => {
   if (m.sender !== u.uid) return res.status(403).json({ error: 'not-owner', hint: '只能撤回自己的消息' });
   if (Date.now() - m.created_at > 5 * 60 * 1000) return res.status(400).json({ error: 'too-late', hint: '超过 5 分钟不能撤回' });
   db.prepare("UPDATE messages SET kind='recalled', body='', media_url=NULL, media_name=NULL, media_size=0, media_dur=0 WHERE id=?").run(id);
+  pushToConv(m.conv, u.uid, { type: 'recalled', conv: m.conv, id });
   wake();
   res.json({ ok: true });
+}));
+
+app.post('/api/messages/edit', wrap((req, res) => {
+  const u = need(req, res); if (!u) return;
+  const id = Number(req.body.id);
+  const body = String(req.body.body || '').trim();
+  const m = q.msgById.get(id);
+  if (!m) return res.status(404).json({ error: 'no-msg' });
+  if (m.sender !== u.uid) return res.status(403).json({ error: 'not-owner', hint: '只能编辑自己的消息' });
+  if (m.kind !== 'text') return res.status(400).json({ error: 'bad-kind', hint: '只能编辑文字消息' });
+  if (Date.now() - m.created_at > 5 * 60 * 1000) return res.status(400).json({ error: 'too-late', hint: '超过 5 分钟不能编辑' });
+  if (!body) return res.status(400).json({ error: 'empty' });
+  if (body.length > 4000) return res.status(413).json({ error: 'too-long' });
+  db.prepare('UPDATE messages SET body=?, edited_at=? WHERE id=?').run(body, now(), id);
+  pushToConv(m.conv, u.uid, { type: 'edited', conv: m.conv, id, body });
+  wake();
+  res.json({ message: shape(q.msgById.get(id), u.uid) });
 }));
 
 app.get('/api/search', wrap((req, res) => {
@@ -929,17 +972,15 @@ app.post('/api/moments', wrap((req, res) => {
   res.json({ id: Number(id) });
 }));
 
-function momentShape(m, uid) {
-  const u = q.uid.get(m.uid) || { nickname: '未知', color: -12815617 };
-  const likes = db.prepare('SELECT COUNT(*) n FROM moment_likes WHERE mid=?').get(m.id).n;
-  const mine = db.prepare('SELECT 1 x FROM moment_likes WHERE mid=? AND uid=?').get(m.id, uid);
-  const cm = db.prepare('SELECT COUNT(*) n FROM moment_comments WHERE mid=?').get(m.id).n;
+function momentShapeCached(m, uid, agg) {
+  const u = agg.nick[m.uid] || { nickname: '未知', color: -12815617 };
   let imgs = null;
   if (m.imgs) { try { imgs = JSON.parse(m.imgs); } catch (e) { imgs = null; } }
   if ((!imgs || !imgs.length) && m.img) imgs = [m.img];
   return { id: m.id, uid: m.uid, name: u.nickname, color: u.color, body: m.body, img: m.img,
            imgs: imgs,
-           at: m.created_at, likes: likes, liked: !!mine, comments: cm, mine: m.uid === uid };
+           at: m.created_at, likes: agg.like[m.id] || 0, liked: agg.mine.has(m.id),
+           comments: agg.comment[m.id] || 0, mine: m.uid === uid };
 }
 
 /** 好友 uid 列表（只取已接受的关系）。 */
@@ -962,7 +1003,20 @@ app.get('/api/moments', wrap((req, res) => {
   const visible = [u.uid].concat(fids);
   const rows = db.prepare(`SELECT * FROM moments WHERE uid IN (${visible.map(() => '?').join(',')})
       ORDER BY id DESC LIMIT 50`).all(...visible);
-  res.json({ moments: rows.map(m => momentShape(m, u.uid)) });
+  const ids = rows.map(m => m.id);
+  const agg = { like: {}, mine: new Set(), comment: {}, nick: {} };
+  if (ids.length) {
+    const ph = ids.map(() => '?').join(',');
+    for (const r of db.prepare(`SELECT mid, COUNT(*) n FROM moment_likes WHERE mid IN (${ph}) GROUP BY mid`).all(...ids)) agg.like[r.mid] = r.n;
+    for (const r of db.prepare(`SELECT mid FROM moment_likes WHERE mid IN (${ph}) AND uid=?`).all(...ids, u.uid)) agg.mine.add(r.mid);
+    for (const r of db.prepare(`SELECT mid, COUNT(*) n FROM moment_comments WHERE mid IN (${ph}) GROUP BY mid`).all(...ids)) agg.comment[r.mid] = r.n;
+    const authorIds = [...new Set(rows.map(m => m.uid))];
+    if (authorIds.length) {
+      const ap = authorIds.map(() => '?').join(',');
+      for (const us of db.prepare(`SELECT id, nickname, color FROM users WHERE id IN (${ap})`).all(...authorIds)) agg.nick[us.id] = us;
+    }
+  }
+  res.json({ moments: rows.map(m => momentShapeCached(m, u.uid, agg)) });
 }));
 
 app.post('/api/moments/like', wrap((req, res) => {
@@ -1121,7 +1175,8 @@ function shape(m, uid) {
   return { id: m.id, conv: m.conv, from: m.sender, fromNick: u.nickname, fromColor: u.color,
            body: m.body, kind: m.kind, at: m.created_at, mine: m.sender === uid,
            mediaUrl: m.media_url || null, mediaName: m.media_name || null,
-           mediaSize: m.media_size || 0, mediaDur: m.media_dur || 0 };
+           mediaSize: m.media_size || 0, mediaDur: m.media_dur || 0,
+           edited: m.edited_at != null };
 }
 function wake() {
   for (const w of waiters.slice()) {
@@ -1142,6 +1197,19 @@ function wake() {
   }
 }
 
+/** 向某会话的其他在线成员推送一条 WS 事件（排除本人）。 */
+function pushToConv(conv, excludeUid, obj) {
+  let mem;
+  try { mem = new Set(q.members.all(conv).map(x => x.id)); } catch (e) { return; }
+  const payload = JSON.stringify(obj);
+  for (const [ws, sess] of sockets) {
+    if (ws.readyState !== 1) continue;
+    if (sess.uid === excludeUid) continue;
+    if (!mem.has(sess.uid)) continue;
+    try { ws.send(payload); } catch (e) {}
+  }
+}
+
 const server = app.listen(PORT, '127.0.0.1', () => console.log('[yunye-api] listening 127.0.0.1:' + PORT));
 
 /* ---------------- 定时清理：过期会话、陈旧「正在输入」 ---------------- */
@@ -1155,7 +1223,7 @@ const cleanTimer = setInterval(() => {
 if (cleanTimer.unref) cleanTimer.unref();
 
 /* ---------------- 站内零钱：红包 ---------------- */
-const rnd = (n) => Math.floor(Math.random() * n);
+const rnd = (n) => crypto.randomInt(Math.max(1, n));
 
 app.post('/api/wallet/redpacket', wrap((req, res) => {
   const u = need(req, res); if (!u) return;

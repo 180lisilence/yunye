@@ -77,6 +77,8 @@ public class ChatActivity extends Activity implements Store.Listener {
     private Store store;
     private long renderedMax = 0;
     private int pageSize = 60;
+    /** 进会话是否已从服务端补拉过历史（多端漫游：换设备/清缓存后云端历史不丢）。 */
+    private boolean historySynced = false;
     private final List<String[]> pending = new ArrayList<String[]>();
     /** 未拿到回执的本地乐观消息，只活在内存里，渲染时接在历史消息之后。 */
     private final List<Store.Msg> optimistic = new ArrayList<Store.Msg>();
@@ -1043,6 +1045,7 @@ public class ChatActivity extends Activity implements Store.Listener {
 
     private void renderHistory() {
         refreshReads();
+        if (!historySynced) { historySynced = true; syncHistoryFromServer(); }
         // 从库里补回待发/失败消息（首次进入、杀进程重启后仍能重发）
         for (Store.Msg p : Db.get(this).loadPending(convId)) {
             boolean has = false;
@@ -1082,9 +1085,25 @@ public class ChatActivity extends Activity implements Store.Listener {
         });
     }
 
+    /** 首次进会话从服务端补拉最近历史落库，再重绘（多端漫游：换设备/清缓存后云端历史不丢）。 */
+    private void syncHistoryFromServer() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    List<Store.Msg> remote = Api.messages(ChatActivity.this, convId, 0, pageSize);
+                    if (remote != null) {
+                        for (Store.Msg m : remote) Db.get(ChatActivity.this).insertMsg(m);
+                    }
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() { renderHistory(); }
+                    });
+                } catch (Exception ignored) { }
+            }
+        }, "yunye-sync-history").start();
+    }
+
     /** 待回执/失败消息 + 上传中的占位气泡，接在历史消息之后。 */
-    private void renderPendingBubbles() {
-        for (Store.Msg p : optimistic) addBubble(p);
+    private void renderPendingBubbles() {        for (Store.Msg p : optimistic) addBubble(p);
         for (UploadTask t : uploads) {                 // 上传中的占位气泡，重绘后按当前进度重建
             t.holder = null;
             t.bar = null;
@@ -1165,12 +1184,12 @@ public class ChatActivity extends Activity implements Store.Listener {
             });
         }
 
-        if (m.mine && m.status == 1) {
+        if (m.mine && m.status == Store.Msg.STATUS_SENDING) {
             TextView st = Ui.text(this, "发送中…", 10, Ui.TEXT_HINT);
             LinearLayout.LayoutParams p = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             p.topMargin = Ui.dp(this, 3);
             col.addView(st, p);
-        } else if (m.mine && m.status == 0 && m.id > 0) {
+        } else if (m.mine && m.status == Store.Msg.STATUS_SENT && m.id > 0) {
             TextView st = Ui.text(this, readLabel(m.id), 10,
                     readCount(m.id) > 0 ? Ui.TEXT_SUB : Ui.TEXT_HINT);
             LinearLayout.LayoutParams p = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1180,7 +1199,7 @@ public class ChatActivity extends Activity implements Store.Listener {
                 @Override public void onClick(View v) { showReadList(midForLabel); }
             });
             col.addView(st, p);
-        } else if (m.mine && m.status == 2) {
+        } else if (m.mine && m.status == Store.Msg.STATUS_FAILED) {
             TextView st = Ui.text(this, "⚠ 发送失败，点击重发", 10, 0xFFE05B5B);
             LinearLayout.LayoutParams p = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             p.topMargin = Ui.dp(this, 3);
@@ -1443,7 +1462,10 @@ public class ChatActivity extends Activity implements Store.Listener {
 
     private void messageMenu(final Store.Msg m) {
         boolean canRecall = m.mine && m.id > 0 && System.currentTimeMillis() - m.at < 5 * 60 * 1000L && !m.revoked();
+        boolean canEdit = m.mine && m.id > 0 && (m.kind == null || m.kind.equals("text"))
+                && System.currentTimeMillis() - m.at < 5 * 60 * 1000L && !m.revoked();
         List<String> items = new ArrayList<String>();
+        if (canEdit) items.add("编辑");
         if (m.kind != null && m.kind.equals("text")) items.add("复制");
         if (canRecall) items.add("撤回");
         items.add("收藏");
@@ -1456,7 +1478,22 @@ public class ChatActivity extends Activity implements Store.Listener {
         Ui.dialog(this).setItems(arr, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int which) {
                 String act = arr[which];
-                if (act.equals("复制")) {
+                if (act.equals("编辑")) {
+                    final EditText et = new EditText(ChatActivity.this);
+                    et.setText(m.body);
+                    et.setSelection(m.body == null ? 0 : m.body.length());
+                    Ui.dialog(ChatActivity.this).setTitle("编辑消息").setView(et)
+                            .setPositiveButton("保存", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) {
+                                    String t = et.getText().toString().trim();
+                                    if (t.length() == 0) {
+                                        Toast.makeText(ChatActivity.this, "内容不能为空", Toast.LENGTH_SHORT).show();
+                                        return;
+                                    }
+                                    store.editMessage(convId, m.id, t);
+                                }
+                            }).setNegativeButton("取消", null).show();
+                } else if (act.equals("复制")) {
                     android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("yunye", m.body));
                     Toast.makeText(ChatActivity.this, "已复制", Toast.LENGTH_SHORT).show();
@@ -1888,7 +1925,9 @@ public class ChatActivity extends Activity implements Store.Listener {
                                       box.getMeasuredHeight()));
             return box;
         }
-        TextView body = Ui.text(this, m.body, 15, m.mine ? Ui.MY_BUBBLE_TEXT : Ui.OTHER_BUBBLE_TEXT);
+        String bodyText = m.body == null ? "" : m.body;
+        if (m.edited) bodyText = bodyText + "（已编辑）";
+        TextView body = Ui.text(this, bodyText, 15, m.mine ? Ui.MY_BUBBLE_TEXT : Ui.OTHER_BUBBLE_TEXT);
         body.setPadding(Ui.dp(this, 12), Ui.dp(this, 9), Ui.dp(this, 12), Ui.dp(this, 9));
         body.setMaxWidth(Ui.dp(this, 252));
         body.setBackground(Ui.round(m.mine ? Ui.MY_BUBBLE : Ui.OTHER_BUBBLE, Ui.dp(this, Ui.BUBBLE_RADIUS)));
@@ -1969,6 +2008,34 @@ public class ChatActivity extends Activity implements Store.Listener {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
 
+    @Override public void onRead(long conv, long uid, long lastId) {
+        if (conv != convId) return;
+        Long prev = peerReads.get(uid);
+        long cur = prev == null ? 0L : prev;
+        if (lastId > cur) peerReads.put(uid, lastId);
+        updateReadLabels();
+    }
+
+    @Override public void onRecalled(long conv, long id) {
+        if (conv != convId) return;
+        renderHistory();
+    }
+
+    @Override public void onEdited(long conv, long id, String body) {
+        if (conv != convId) return;
+        renderHistory();
+    }
+
+    @Override public void onTyping(long conv, long uid, boolean active) {
+        if (conv != convId || uid == Api.uid(this)) return;
+        if (input == null) return;
+        if (active) {
+            if (input.getText().length() == 0) input.setHint("对方正在输入…");
+        } else if (input.getHint() != null && input.getHint().toString().startsWith("对方正在输入")) {
+            input.setHint("输入消息");
+        }
+    }
+
     @Override protected void onResume() {
         super.onResume();
         com.qqstyle.im.data.Foreground.enter();
@@ -1979,6 +2046,8 @@ public class ChatActivity extends Activity implements Store.Listener {
         super.onPause();
         com.qqstyle.im.data.Foreground.leave();
         if (input != null) com.qqstyle.im.data.Drafts.put(this, convId, input.getText().toString());
+        // 离开聊天页即停掉正在播放的语音，避免后台继续出声
+        if (player != null) { try { player.release(); } catch (Exception ignored) { } player = null; }
     }
 
     @Override protected void onDestroy() {
