@@ -1,5 +1,7 @@
 package com.qqstyle.im;
 
+import com.qqstyle.im.model.Conv;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
@@ -58,10 +60,10 @@ public class GroupsActivity extends Activity {
     private void render() {
         if (list == null) return;
         list.removeAllViews();
-        List<Store.Conv> convs = com.qqstyle.im.data.Db.get(this).loadConvs();
+        List<Conv> convs = com.qqstyle.im.data.Db.get(this).loadConvs();
         if (convs.isEmpty()) convs = Store.get(this).convs();
         int count = 0;
-        for (final Store.Conv c : convs) {
+        for (final Conv c : convs) {
             if (!c.group) continue;
             count++;
             View r = Widgets.convRow(this, c.name, c.preview(), c.time(), c.unread, c.color, true,

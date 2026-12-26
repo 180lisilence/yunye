@@ -1,5 +1,8 @@
 package com.qqstyle.im;
 
+import com.qqstyle.im.model.Msg;
+import com.qqstyle.im.model.Conv;
+
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -102,11 +105,11 @@ public class NotifyService extends Service implements Store.Listener {
 
     @Override public void onConvsChanged() { }
 
-    @Override public void onNewMessages(List<Store.Msg> msgs) {
+    @Override public void onNewMessages(List<Msg> msgs) {
         if (Foreground.visible()) return;
-        for (Store.Msg m : msgs) {
+        for (Msg m : msgs) {
             if (m.mine || m.id < 0) continue;
-            Store.Conv c = store.byId(m.conv);
+            Conv c = store.byId(m.conv);
             if (c != null && c.muted) continue;      // 免打扰会话不提醒
             String title = c != null ? c.name : "云烨";
             String text = (c != null && c.group ? m.senderName + "：" : "") + m.preview();

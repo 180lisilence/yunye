@@ -2,7 +2,7 @@
 
 > 自托管的类 QQ 即时通讯应用：Android 原生客户端 + Node.js 服务端 + SQLite，消息、文件、动态全部落在运营者自有服务器，不接第三方推送 / 统计 / 广告 SDK。
 >
-> 当前基线：**2.10.14 / versionCode 69**（2026-12-24）｜包名 `com.qqstyle.im`｜自建市场编号 **8**
+> 当前基线：**2.10.15 / versionCode 70**（2026-12-27）｜包名 `com.qqstyle.im`｜自建市场编号 **8**
 > 仓库：https://github.com/180lisilence/yunye ｜历史安装包：https://github.com/180lisilence/yunye/releases
 
 ## 一、产品定位
@@ -15,7 +15,7 @@
 
 | 端 | 技术 | 说明 |
 | --- | --- | --- |
-| 客户端 | Android 原生 Java（命令行手工编译） | 42 个 Java 类；UI 全部代码绘制，无图片资源；`--release 8`，min-sdk 24 / target-sdk 34 |
+| 客户端 | Android 原生 Java（命令行手工编译） | 48 个 Java 类（model/data/ui/app 四层）；UI 全部代码绘制，无图片资源；`--release 8`，min-sdk 24 / target-sdk 34 |
 | 服务端 | Node.js + Express 4 + better-sqlite3 11 + ws 8 | pm2 进程 `yunye-api`，仅监听 `127.0.0.1:3210`，经 nginx 反代 |
 | 数据库 | SQLite（WAL） | 18 张表，账号 / 会话 / 消息 / 关系链 / 动态 / 收藏 / 文件 / 钱包 |
 | 实时通道 | WebSocket 长连接（主） + 长轮询（兜底） | 裸 Socket 实现 RFC6455 极简文本帧；WS 断线回退长轮询，鉴权失效走重登流程 |
@@ -49,8 +49,9 @@ src/com/qqstyle/im/
   ProfileActivity / WalletActivity / DevicesActivity / ScanActivity / SearchActivity
   AlbumActivity / ImageViewerActivity / SettingsActivity / MineActivity / LegalActivity
   ThemeActivity / CallActivity / NotifyService / ApkProvider / CrashLog
-  data/   Api / Store / WsClient / Db / Prefs / Secure / Drafts / MediaUtil / Foreground
-  ui/     Ui / Widgets / Theme / ThemeManager / Updater / Pinyin
+  model/  Msg / Conv                                  # 纯数据模型（最底层，零工程内依赖）
+  data/   Api / Store / WsClient / Db / Prefs / Secure / Drafts / MediaUtil / Foreground / ShareFiles
+  ui/     Ui / Widgets / Theme / ThemeManager / Updater / Pinyin / ShareQQ
 res/values/strings.xml, styles.xml, drawable/ic_launcher.xml
 tools/
   pub-update.ps1          # 改版本号 → 构建 → 打更新包 → adb 推送
@@ -111,6 +112,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
 | `docs/后期方向展望.md` | 常规 IM 补课路线 + 前沿差异化方向与分期建议 |
 | `docs/AI开发对话总结记录.md` | AI 辅助开发的协作方式、阶段产出与遗留事项汇总 |
 | `docs/架构与数据库设计.md` | 架构图、客户端分层、服务端结构、18 张表 ER 与部署目录 |
+| `docs/架构-依赖关系与分层解耦-2.10.15.md` | 48 类依赖图、四层单向依赖矩阵、环与穿透根因、本轮解耦改动与后续拆分路线 |
 | `docs/需求与路线.md` | 用户故事、功能优先级与验收口径、版本路线图 |
 | `docs/API.md` | 接口清单、参数、返回与错误码（由路由自动生成） |
 | `docs/缺口筛查-2.10.5.md` | 静态走读缺口台账（高 / 中 / 低分级）与修复建议 |

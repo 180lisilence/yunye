@@ -1,5 +1,8 @@
 package com.qqstyle.im.data;
 
+import com.qqstyle.im.model.Msg;
+import com.qqstyle.im.model.Conv;
+
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
@@ -20,87 +23,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * 前台常驻一条长轮询线程，新消息到手即落库、刷新未读、通知界面。
  */
 public final class Store {
-
-    /* ---------------- 模型 ---------------- */
-
-    public static final class Msg {
-        /** 已发送：服务端回执已确认。 */
-        public static final int STATUS_SENT = 0;
-        /** 发送中：本地乐观插入，等待服务端回执。 */
-        public static final int STATUS_SENDING = 1;
-        /** 发送失败：可点击重发。 */
-        public static final int STATUS_FAILED = 2;
-        /** 发送取消 / 撤回（预留）。 */
-        public static final int STATUS_CANCELED = 3;
-
-        public long id, conv, at, mediaSize;
-        public int sender, mediaDur, status, retry;
-        public String senderName, body, kind = "text", mediaUrl, mediaName;
-        public boolean mine, sending, edited;
-
-        public static Msg parse(JSONObject o) {
-            Msg m = new Msg();
-            m.status = STATUS_SENT;
-            m.id = o.optLong("id");
-            m.conv = o.optLong("conv");
-            m.sender = o.optInt("from");
-            m.senderName = o.optString("fromNick", "");
-            m.mine = o.optBoolean("mine");
-            m.body = o.optString("body", "");
-            m.at = o.optLong("at");
-            m.kind = o.optString("kind", "text");
-            m.mediaUrl = o.optString("mediaUrl", null);
-            m.mediaName = o.optString("mediaName", null);
-            m.mediaSize = o.optLong("mediaSize");
-            m.mediaDur = o.optInt("mediaDur");
-            m.edited = o.optBoolean("edited");
-            return m;
-        }
-
-        public boolean revoked() { return "recalled".equals(kind); }
-
-        /** 会话列表预览文案，与聊天页最后一条一致。 */
-        public String preview() {
-            if (revoked()) return "[消息已撤回]";
-            String b = body == null ? "" : body;
-            if (kind != null && !kind.equals("text") && b.isEmpty()) {
-                if (kind.equals("image")) return "[图片]";
-                if (kind.equals("voice")) return "[语音]";
-                if (kind.equals("file")) return "[文件]";
-            }
-            return b;
-        }
-    }
-
-    public static final class Conv {
-        public long id, lastId, readId, lastAt;
-        public String name, lastPreview, lastFrom, members;
-        public int color, unread, atMe;
-        public boolean group, lastMine, pinned, muted;
-
-        public boolean isPinned() { return pinned; }
-
-        /** 列表预览与聊天最后一条同源。 */
-        public String preview() {
-            if (lastPreview == null) return "";
-            if (lastPreview.startsWith("[")) return lastPreview;
-            if (lastMine) return "我: " + lastPreview;
-            if (group && lastFrom != null && lastFrom.length() > 0) return lastFrom + "：" + lastPreview;
-            return lastPreview;
-        }
-
-        public String time() {
-            if (lastAt <= 0) return "";
-            Calendar now = Calendar.getInstance();
-            Calendar t = Calendar.getInstance();
-            t.setTimeInMillis(lastAt);
-            if (now.get(Calendar.YEAR) == t.get(Calendar.YEAR) && now.get(Calendar.DAY_OF_YEAR) == t.get(Calendar.DAY_OF_YEAR))
-                return new SimpleDateFormat("HH:mm", Locale.CHINA).format(t.getTime());
-            int dayDiff = now.get(Calendar.DAY_OF_YEAR) - t.get(Calendar.DAY_OF_YEAR);
-            if (dayDiff == 1) return "昨天";
-            return new SimpleDateFormat("MM-dd", Locale.CHINA).format(t.getTime());
-        }
-    }
 
     /** 登录态失效时给界面的固定文案，界面据此引导重新登录。 */
     public static final String AUTH_LOST = "登录状态已失效，请重新登录";

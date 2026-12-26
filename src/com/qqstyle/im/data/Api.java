@@ -1,5 +1,7 @@
 package com.qqstyle.im.data;
 
+import com.qqstyle.im.model.Msg;
+
 import android.content.Context;
 import android.content.SharedPreferences;
 
@@ -272,12 +274,12 @@ public final class Api {
         return o.optJSONArray("conversations");
     }
 
-    public static List<Store.Msg> messages(Context c, long conv, long before, int limit) throws IOException, JSONException {
+    public static List<Msg> messages(Context c, long conv, long before, int limit) throws IOException, JSONException {
         JSONObject o = get("messages?conv=" + conv + "&before=" + (before <= 0 ? Long.MAX_VALUE : before)
                 + "&limit=" + limit, token(c));
         JSONArray a = o.optJSONArray("messages");
-        List<Store.Msg> l = new ArrayList<Store.Msg>();
-        if (a != null) for (int i = 0; i < a.length(); i++) l.add(Store.Msg.parse(a.getJSONObject(i)));
+        List<Msg> l = new ArrayList<Msg>();
+        if (a != null) for (int i = 0; i < a.length(); i++) l.add(Msg.parse(a.getJSONObject(i)));
         return l;
     }
 
@@ -290,11 +292,11 @@ public final class Api {
     }
 
     /** 长轮询：无新消息时服务端挂起最多 25 秒。 */
-    public static List<Store.Msg> poll(Context c, long since) throws IOException, JSONException {
+    public static List<Msg> poll(Context c, long since) throws IOException, JSONException {
         JSONObject o = get("poll?since=" + since, token(c), 35000);
         JSONArray a = o.optJSONArray("messages");
-        List<Store.Msg> l = new ArrayList<Store.Msg>();
-        if (a != null) for (int i = 0; i < a.length(); i++) l.add(Store.Msg.parse(a.getJSONObject(i)));
+        List<Msg> l = new ArrayList<Msg>();
+        if (a != null) for (int i = 0; i < a.length(); i++) l.add(Msg.parse(a.getJSONObject(i)));
         return l;
     }
 

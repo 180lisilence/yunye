@@ -8,18 +8,18 @@ import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.webkit.MimeTypeMap;
 
+import com.qqstyle.im.data.ShareFiles;
+
 import java.io.File;
 import java.io.FileNotFoundException;
 
 /** 对外只读分享临时文件：content://com.qqstyle.im.share/<name>，目录 cacheDir/qqshare。 */
 public class ShareProvider extends ContentProvider {
 
-    public static final String AUTHORITY = "com.qqstyle.im.share";
+    public static final String AUTHORITY = ShareFiles.SHARE_AUTHORITY;
 
     public static File shareDir(Context c) {
-        File d = new File(c.getCacheDir(), "qqshare");
-        d.mkdirs();
-        return d;
+        return ShareFiles.shareDir(c);
     }
 
     @Override public boolean onCreate() { return true; }
@@ -29,7 +29,7 @@ public class ShareProvider extends ContentProvider {
         if (name == null || name.length() == 0 || name.contains("/") || name.contains("..")) {
             throw new FileNotFoundException("bad name");
         }
-        File f = new File(shareDir(getContext()), name);
+        File f = new File(ShareFiles.shareDir(getContext()), name);
         if (!f.exists()) throw new FileNotFoundException(f.getAbsolutePath());
         return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
     }

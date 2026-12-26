@@ -1,5 +1,7 @@
 package com.qqstyle.im;
 
+import com.qqstyle.im.model.Msg;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
@@ -86,7 +88,7 @@ public class FavoritesActivity extends Activity {
                     if (arr == null || arr.length() == 0) return;
                     for (int i = 0; i < arr.length(); i++) {
                         org.json.JSONObject o = arr.getJSONObject(i);
-                        Store.Msg m = new Store.Msg();
+                        Msg m = new Msg();
                         m.conv = o.optLong("conv");
                         m.senderName = o.optString("sender");
                         m.body = o.optString("body");
@@ -115,12 +117,12 @@ public class FavoritesActivity extends Activity {
     private void render() {
         if (list == null) return;
         list.removeAllViews();
-        List<Store.Msg> favs = Store.get(this).favs();
+        List<Msg> favs = Store.get(this).favs();
         if (favs.isEmpty()) {
             list.addView(Ui.empty(this, Ui.Ico.STAR, "还没有收藏", "在聊天里长按消息 → 收藏，换设备也能看到"));
             return;
         }
-        for (final Store.Msg m : favs) {
+        for (final Msg m : favs) {
             String label = m.kind.equals("image") ? "[图片]" : (m.kind.equals("file") ? "[文件]" : (m.kind.equals("voice") ? "[语音]" : ""));
             LinearLayout r = new LinearLayout(this);
             if (m.kind.equals("image") && m.mediaUrl != null) {

@@ -6,17 +6,19 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 
+import com.qqstyle.im.data.ShareFiles;
+
 import java.io.File;
 import java.io.FileNotFoundException;
 
 /** 只给系统安装器读应用缓存里的 apk：content://com.qqstyle.im.apks/update.apk */
 public class ApkProvider extends ContentProvider {
 
-    public static final String AUTHORITY = "com.qqstyle.im.apks";
-    public static final String APK_NAME = "update.apk";
+    public static final String AUTHORITY = ShareFiles.APK_AUTHORITY;
+    public static final String APK_NAME = ShareFiles.APK_NAME;
 
     public static Uri apkUri() {
-        return Uri.parse("content://" + AUTHORITY + "/" + APK_NAME);
+        return ShareFiles.apkUri();
     }
 
     @Override public boolean onCreate() {
@@ -26,7 +28,7 @@ public class ApkProvider extends ContentProvider {
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         String name = uri.getLastPathSegment();
         if (name == null || !name.equals(APK_NAME)) throw new FileNotFoundException("bad name");
-        File f = new File(getContext().getCacheDir(), "apk/" + APK_NAME);
+        File f = ShareFiles.apkFile(getContext());
         if (!f.exists()) throw new FileNotFoundException(f.getAbsolutePath());
         return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY);
     }

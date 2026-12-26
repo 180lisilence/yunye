@@ -1,5 +1,8 @@
 package com.qqstyle.im;
 
+import com.qqstyle.im.model.Msg;
+import com.qqstyle.im.model.Conv;
+
 import android.app.Activity;
 import android.graphics.Color;
 import android.os.Bundle;
@@ -137,11 +140,11 @@ public class WalletActivity extends Activity {
         double spend = 0, income = 0;
         Db db = Db.get(this);
         Store store = Store.get(this);
-        List<Store.Conv> convs = store.convs();
-        for (Store.Conv c : convs) {
-            List<Store.Msg> msgs;
+        List<Conv> convs = store.convs();
+        for (Conv c : convs) {
+            List<Msg> msgs;
             try { msgs = db.loadMsgs(c.id, 500); } catch (Exception e) { continue; }
-            for (Store.Msg m : msgs) {
+            for (Msg m : msgs) {
                 if (m.kind == null) continue;
                 boolean rp = m.kind.equals("redpacket");
                 boolean tf = m.kind.equals("transfer");

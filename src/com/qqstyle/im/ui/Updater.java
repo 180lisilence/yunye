@@ -12,7 +12,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.widget.Toast;
 
-import com.qqstyle.im.ApkProvider;
+import com.qqstyle.im.data.ShareFiles;
 
 import org.json.JSONObject;
 
@@ -30,7 +30,7 @@ import java.util.List;
  * 应用内更新（在线渠道）：
  *   1) 先看本地 update/ 目录（离线调试用）；
  *   2) 再拉服务器 version.json（基址由 Api.BASE 推导，失败回退备用通道）；
- *   3) 有新版 → 弹框 → 下载 apk 到 cache/apk/update.apk → ApkProvider 交给系统安装器。
+ *   3) 有新版 → 弹框 → 下载 apk 到 cache/apk/update.apk → 经 ApkProvider 交给系统安装器。
  * 覆盖安装，聊天记录与主题设置保留。
  */
 public final class Updater {
@@ -237,10 +237,10 @@ public final class Updater {
 
         new Thread(new Runnable() {
             @Override public void run() {
-                File dir = new File(act.getCacheDir(), "apk");
+                File dir = ShareFiles.apkDir(act);
                 if (!dir.exists()) dir.mkdirs();
-                final File dst = new File(dir, ApkProvider.APK_NAME);
-                final File part = new File(dir, ApkProvider.APK_NAME + ".part");
+                final File dst = new File(dir, ShareFiles.APK_NAME);
+                final File part = new File(dir, ShareFiles.APK_NAME + ".part");
                 String err = null;
                 try {
                     // 断点续传：已有 .part 就从其长度处 Range 续传，最多重试 3 次
@@ -339,9 +339,9 @@ public final class Updater {
     public static void install(Activity act, File src) {
         try {
             if (!src.getAbsolutePath().contains(File.separator + "apk" + File.separator)) {
-                File dir = new File(act.getCacheDir(), "apk");
+                File dir = ShareFiles.apkDir(act);
                 if (!dir.exists()) dir.mkdirs();
-                File dst = new File(dir, ApkProvider.APK_NAME);
+                File dst = new File(dir, ShareFiles.APK_NAME);
                 if (dst.exists()) dst.delete();
                 InputStream in = new FileInputStream(src);
                 OutputStream out = new FileOutputStream(dst);
@@ -368,7 +368,7 @@ public final class Updater {
         }
 
         Intent i = new Intent(Intent.ACTION_VIEW);
-        i.setDataAndType(ApkProvider.apkUri(), "application/vnd.android.package-archive");
+        i.setDataAndType(ShareFiles.apkUri(), "application/vnd.android.package-archive");
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
             act.startActivity(i);

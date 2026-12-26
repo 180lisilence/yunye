@@ -1,5 +1,7 @@
 package com.qqstyle.im.data;
 
+import com.qqstyle.im.model.Msg;
+
 import android.content.Context;
 import android.util.Base64;
 import android.util.Log;
@@ -37,7 +39,7 @@ public final class WsClient {
         void onOpen();
 
         /** 收到一批服务端消息。 */
-        void onMessages(List<Store.Msg> msgs);
+        void onMessages(List<Msg> msgs);
 
         /** 某成员已读到 lastId。 */
         void onRead(long conv, long uid, long lastId);
@@ -311,10 +313,10 @@ public final class WsClient {
         }
         if (!"messages".equals(type)) return; // hello / pong 忽略
         JSONArray a = o.optJSONArray("messages");
-        List<Store.Msg> msgs = new ArrayList<Store.Msg>();
+        List<Msg> msgs = new ArrayList<Msg>();
         if (a != null) {
             for (int i = 0; i < a.length(); i++) {
-                msgs.add(Store.Msg.parse(a.getJSONObject(i)));
+                msgs.add(Msg.parse(a.getJSONObject(i)));
             }
         }
         if (!msgs.isEmpty()) {

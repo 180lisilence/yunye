@@ -1,4 +1,4 @@
-package com.qqstyle.im.data;
+package com.qqstyle.im.ui;
 
 import android.app.Activity;
 import android.content.Intent;
@@ -7,8 +7,9 @@ import android.net.Uri;
 import android.webkit.MimeTypeMap;
 import android.widget.Toast;
 
-import com.qqstyle.im.ShareProvider;
-import com.qqstyle.im.data.Store.Msg;
+import com.qqstyle.im.data.Api;
+import com.qqstyle.im.data.ShareFiles;
+import com.qqstyle.im.model.Msg;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -19,6 +20,7 @@ import java.net.URL;
 /**
  * 长按消息唤起本机 QQ 分享：文本直接发送；图片/文件先落缓存，经 ShareProvider 以 content URI 共享；
  * 语音与红包/转账/通话卡片降级为文本预览。不依赖外部 SDK。
+ * 位于 ui 层：只依赖 data（Api/ShareFiles）与 model（Msg），不反向依赖 app 层 Provider。
  */
 public final class ShareQQ {
 
@@ -84,7 +86,7 @@ public final class ShareQQ {
                 File f = null;
                 try {
                     final String name = fileName(m, kind);
-                    File dir = ShareProvider.shareDir(act);
+                    File dir = ShareFiles.shareDir(act);
                     f = new File(dir, name);
                     HttpURLConnection cn = (HttpURLConnection) new URL(url).openConnection();
                     cn.setConnectTimeout(8000);
@@ -97,7 +99,7 @@ public final class ShareQQ {
                     out.close();
                     in.close();
                     cn.disconnect();
-                    final Uri uri = Uri.parse("content://" + ShareProvider.AUTHORITY + "/" + Uri.encode(name));
+                    final Uri uri = ShareFiles.shareUri(name);
                     act.runOnUiThread(new Runnable() {
                         @Override public void run() {
                             Intent i = new Intent(Intent.ACTION_SEND);

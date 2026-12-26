@@ -1,5 +1,8 @@
 package com.qqstyle.im;
 
+import com.qqstyle.im.model.Msg;
+import com.qqstyle.im.model.Conv;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
@@ -462,7 +465,7 @@ public class HomeActivity extends Activity implements Store.Listener {
     }
 
     /** 会话分组：-1 置顶 / 0 今天 / 1 昨天 / 2 更早。 */
-    private int dayBucket(Store.Conv c) {
+    private int dayBucket(Conv c) {
         if (c.pinned) return -1;
         if (c.lastAt <= 0) return 2;
         java.util.Calendar now = java.util.Calendar.getInstance();
@@ -600,16 +603,16 @@ public class HomeActivity extends Activity implements Store.Listener {
         msgList.removeAllViews();
         // 登录态失效时常驻顶部横条：既提示离线，也给一个随时能点的回登录页入口
         if (store.authLost() || !Api.loggedIn(this)) msgList.addView(buildOfflineBar());
-        List<Store.Conv> convs = store.convs();
-        java.util.Collections.sort(convs, new java.util.Comparator<Store.Conv>() {
-            @Override public int compare(Store.Conv a, Store.Conv b) {
+        List<Conv> convs = store.convs();
+        java.util.Collections.sort(convs, new java.util.Comparator<Conv>() {
+            @Override public int compare(Conv a, Conv b) {
                 if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
                 return Long.compare(b.lastId, a.lastId);
             }
         });
         int lastBucket = -2;
         for (int i = 0; i < convs.size(); i++) {
-            final Store.Conv c = convs.get(i);
+            final Conv c = convs.get(i);
             int bucket = dayBucket(c);
             if (bucket != lastBucket) {
                 lastBucket = bucket;
@@ -679,7 +682,7 @@ public class HomeActivity extends Activity implements Store.Listener {
         refreshBadges();
     }
 
-    @Override public void onNewMessages(List<Store.Msg> msgs) { }
+    @Override public void onNewMessages(List<Msg> msgs) { }
 
     @Override public void onRead(long conv, long uid, long lastId) { }
 

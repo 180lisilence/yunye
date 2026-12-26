@@ -1,5 +1,8 @@
 package com.qqstyle.im;
 
+import com.qqstyle.im.model.Msg;
+import com.qqstyle.im.model.Conv;
+
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
@@ -35,7 +38,7 @@ import com.qqstyle.im.data.Api;
 import com.qqstyle.im.data.Db;
 import com.qqstyle.im.data.MediaUtil;
 import com.qqstyle.im.data.Store;
-import com.qqstyle.im.data.ShareQQ;
+import com.qqstyle.im.ui.ShareQQ;
 import com.qqstyle.im.ui.Ui;
 import com.qqstyle.im.ui.ThemeManager;
 
@@ -66,7 +69,7 @@ public class ChatActivity extends Activity implements Store.Listener {
 
     private LinearLayout msgBox, panel;
     private LinearLayout inputBar, rootView;
-    private final java.util.Map<Long, Store.Msg> renderedMsgs = new java.util.HashMap<Long, Store.Msg>();
+    private final java.util.Map<Long, Msg> renderedMsgs = new java.util.HashMap<Long, Msg>();
     private ScrollView sv;
     private EditText input;
     private TextView send, voiceHint, moreBtn;
@@ -81,7 +84,7 @@ public class ChatActivity extends Activity implements Store.Listener {
     private boolean historySynced = false;
     private final List<String[]> pending = new ArrayList<String[]>();
     /** 未拿到回执的本地乐观消息，只活在内存里，渲染时接在历史消息之后。 */
-    private final List<Store.Msg> optimistic = new ArrayList<Store.Msg>();
+    private final List<Msg> optimistic = new ArrayList<Msg>();
     /** 正在上传的图片/文件：先占位显示缩略图 + 进度条，传完才真正发送。 */
     private final List<UploadTask> uploads = new ArrayList<UploadTask>();
     /** 多选模式：长按任意气泡进入，点气泡勾选，底部条批量转发/删除。 */
@@ -321,14 +324,14 @@ public class ChatActivity extends Activity implements Store.Listener {
     }
 
     private void showSearchResult(String kw) {
-        List<Store.Msg> found = Db.get(this).searchMsgs(convId, kw);
+        List<Msg> found = Db.get(this).searchMsgs(convId, kw);
         if (found.isEmpty()) {
             Toast.makeText(this, "没有找到包含「" + kw + "」的消息", Toast.LENGTH_SHORT).show();
             return;
         }
         String[] lines = new String[found.size()];
         for (int i = 0; i < found.size(); i++) {
-            Store.Msg m = found.get(i);
+            Msg m = found.get(i);
             lines[i] = timeOf(m.at) + "  " + whoName(m) + "：" + m.preview();
         }
         Ui.dialog(this).setTitle("共 " + found.size() + " 条").setItems(lines, null)
@@ -526,7 +529,7 @@ public class ChatActivity extends Activity implements Store.Listener {
     }
 
     /** 抢红包：点卡片调 /wallet/grab，抢到弹金额。 */
-    private void grabRedPacket(final Store.Msg m) {
+    private void grabRedPacket(final Msg m) {
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
@@ -604,7 +607,7 @@ public class ChatActivity extends Activity implements Store.Listener {
     }
 
     /** 收到对方的转账卡片：点一下确认收款。 */
-    private void acceptTransfer(final Store.Msg m) {
+    private void acceptTransfer(final Msg m) {
         Ui.dialog(this).setTitle("确认收款").setMessage(m.body)
                 .setNegativeButton("稍后", null)
                 .setPositiveButton("收款", new DialogInterface.OnClickListener() {
@@ -1035,24 +1038,27 @@ public class ChatActivity extends Activity implements Store.Listener {
 
     private byte[] readAll(File f) throws Exception {
         java.io.FileInputStream in = new java.io.FileInputStream(f);
-        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-        in.close();
-        return bo.toByteArray();
+        try {
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            return bo.toByteArray();
+        } finally {
+            in.close();
+        }
     }
 
     private void renderHistory() {
         refreshReads();
         if (!historySynced) { historySynced = true; syncHistoryFromServer(); }
         // 从库里补回待发/失败消息（首次进入、杀进程重启后仍能重发）
-        for (Store.Msg p : Db.get(this).loadPending(convId)) {
+        for (Msg p : Db.get(this).loadPending(convId)) {
             boolean has = false;
-            for (Store.Msg q : optimistic) if (q.id == p.id) { has = true; break; }
+            for (Msg q : optimistic) if (q.id == p.id) { has = true; break; }
             if (!has) optimistic.add(p);
         }
-        List<Store.Msg> msgs = Db.get(this).loadMsgs(convId, pageSize);
+        List<Msg> msgs = Db.get(this).loadMsgs(convId, pageSize);
         msgBox.removeAllViews();
         renderedMsgs.clear();
         renderedMax = 0;
@@ -1072,7 +1078,7 @@ public class ChatActivity extends Activity implements Store.Listener {
             return;
         }
         long lastAt = msgs.get(0).at;
-        for (Store.Msg m : msgs) {
+        for (Msg m : msgs) {
             if (!sameDay(lastAt, m.at) || m.at - lastAt > 10 * 60 * 1000L) addTimeHeader(dayOf(m.at));
             lastAt = m.at;
             addBubble(m);
@@ -1090,9 +1096,9 @@ public class ChatActivity extends Activity implements Store.Listener {
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    List<Store.Msg> remote = Api.messages(ChatActivity.this, convId, 0, pageSize);
+                    List<Msg> remote = Api.messages(ChatActivity.this, convId, 0, pageSize);
                     if (remote != null) {
-                        for (Store.Msg m : remote) Db.get(ChatActivity.this).insertMsg(m);
+                        for (Msg m : remote) Db.get(ChatActivity.this).insertMsg(m);
                     }
                     runOnUiThread(new Runnable() {
                         @Override public void run() { renderHistory(); }
@@ -1103,7 +1109,7 @@ public class ChatActivity extends Activity implements Store.Listener {
     }
 
     /** 待回执/失败消息 + 上传中的占位气泡，接在历史消息之后。 */
-    private void renderPendingBubbles() {        for (Store.Msg p : optimistic) addBubble(p);
+    private void renderPendingBubbles() {        for (Msg p : optimistic) addBubble(p);
         for (UploadTask t : uploads) {                 // 上传中的占位气泡，重绘后按当前进度重建
             t.holder = null;
             t.bar = null;
@@ -1136,12 +1142,12 @@ public class ChatActivity extends Activity implements Store.Listener {
         msgBox.addView(time, tp);
     }
 
-    private String whoName(Store.Msg m) {
+    private String whoName(Msg m) {
         if (m.mine) return "我";
         return m.senderName != null && m.senderName.length() > 0 ? m.senderName : name;
     }
 
-    private void addBubble(Store.Msg m) {
+    private void addBubble(Msg m) {
         if (m.revoked()) {
             TextView t = Ui.text(this, (m.mine ? "你" : whoName(m)) + " 撤回了一条消息", 11.5f, Ui.TEXT_HINT);
             t.setGravity(Gravity.CENTER);
@@ -1184,12 +1190,12 @@ public class ChatActivity extends Activity implements Store.Listener {
             });
         }
 
-        if (m.mine && m.status == Store.Msg.STATUS_SENDING) {
+        if (m.mine && m.status == Msg.STATUS_SENDING) {
             TextView st = Ui.text(this, "发送中…", 10, Ui.TEXT_HINT);
             LinearLayout.LayoutParams p = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             p.topMargin = Ui.dp(this, 3);
             col.addView(st, p);
-        } else if (m.mine && m.status == Store.Msg.STATUS_SENT && m.id > 0) {
+        } else if (m.mine && m.status == Msg.STATUS_SENT && m.id > 0) {
             TextView st = Ui.text(this, readLabel(m.id), 10,
                     readCount(m.id) > 0 ? Ui.TEXT_SUB : Ui.TEXT_HINT);
             LinearLayout.LayoutParams p = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1199,7 +1205,7 @@ public class ChatActivity extends Activity implements Store.Listener {
                 @Override public void onClick(View v) { showReadList(midForLabel); }
             });
             col.addView(st, p);
-        } else if (m.mine && m.status == Store.Msg.STATUS_FAILED) {
+        } else if (m.mine && m.status == Msg.STATUS_FAILED) {
             TextView st = Ui.text(this, "⚠ 发送失败，点击重发", 10, 0xFFE05B5B);
             LinearLayout.LayoutParams p = Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             p.topMargin = Ui.dp(this, 3);
@@ -1292,7 +1298,7 @@ public class ChatActivity extends Activity implements Store.Listener {
     }
 
     /** 收到通话邀请时弹接听框。 */
-    private void handleCallMessage(Store.Msg m) {
+    private void handleCallMessage(Msg m) {
         if (m.mine) return;
         String state = "";
         String type = "voice";
@@ -1451,7 +1457,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         }
     }
 
-    private void resend(Store.Msg m) {
+    private void resend(Msg m) {
         optimistic.remove(m);
         Db.get(this).deletePending(m.id);
         Db.get(this).deleteMsg(m.id);
@@ -1460,7 +1466,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         else store.sendMedia(convId, m.kind, m.body, m.mediaUrl, m.mediaName, m.mediaSize, m.mediaDur);
     }
 
-    private void messageMenu(final Store.Msg m) {
+    private void messageMenu(final Msg m) {
         boolean canRecall = m.mine && m.id > 0 && System.currentTimeMillis() - m.at < 5 * 60 * 1000L && !m.revoked();
         boolean canEdit = m.mine && m.id > 0 && (m.kind == null || m.kind.equals("text"))
                 && System.currentTimeMillis() - m.at < 5 * 60 * 1000L && !m.revoked();
@@ -1505,7 +1511,7 @@ public class ChatActivity extends Activity implements Store.Listener {
                     Toast.makeText(ChatActivity.this, "已撤回", Toast.LENGTH_SHORT).show();
                 } else if (act.equals("收藏")) {
                     store.addFav(m);
-                    final Store.Msg fm = m;
+                    final Msg fm = m;
                     new Thread(new Runnable() {
                         @Override public void run() {
                             try {
@@ -1596,25 +1602,25 @@ public class ChatActivity extends Activity implements Store.Listener {
     }
 
     /** 选中的消息按 id 排序取出，保证转发顺序和界面一致。 */
-    private List<Store.Msg> selectedMsgs() {
+    private List<Msg> selectedMsgs() {
         List<Long> ids = new ArrayList<Long>(selectedIds);
         java.util.Collections.sort(ids);
-        List<Store.Msg> out = new ArrayList<Store.Msg>();
+        List<Msg> out = new ArrayList<Msg>();
         for (Long id : ids) {
-            Store.Msg m = renderedMsgs.get(id);
+            Msg m = renderedMsgs.get(id);
             if (m != null) out.add(m);
         }
         return out;
     }
 
     private void batchForward() {
-        final List<Store.Msg> picked = selectedMsgs();
+        final List<Msg> picked = selectedMsgs();
         if (picked.size() == 0) {
             Toast.makeText(this, "先选几条消息", Toast.LENGTH_SHORT).show();
             return;
         }
-        final List<Store.Conv> targets = new ArrayList<Store.Conv>();
-        for (Store.Conv c : store.convs()) if (c.id != convId) targets.add(c);
+        final List<Conv> targets = new ArrayList<Conv>();
+        for (Conv c : store.convs()) if (c.id != convId) targets.add(c);
         if (targets.size() == 0) {
             Toast.makeText(this, "没有可转发的会话", Toast.LENGTH_SHORT).show();
             return;
@@ -1623,9 +1629,9 @@ public class ChatActivity extends Activity implements Store.Listener {
         for (int i = 0; i < names.length; i++) names[i] = (targets.get(i).group ? "👥 " : "") + targets.get(i).name;
         Ui.dialog(this).setTitle("转发 " + picked.size() + " 条到").setItems(names, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int which) {
-                Store.Conv t = targets.get(which);
+                Conv t = targets.get(which);
                 int ok = 0;
-                for (Store.Msg m : picked) {
+                for (Msg m : picked) {
                     String kind = m.kind == null ? "text" : m.kind;
                     if (kind.equals("text")) {
                         if (m.body == null || m.body.trim().length() == 0) continue;
@@ -1643,7 +1649,7 @@ public class ChatActivity extends Activity implements Store.Listener {
     }
 
     private void batchDelete() {
-        final List<Store.Msg> picked = selectedMsgs();
+        final List<Msg> picked = selectedMsgs();
         if (picked.size() == 0) {
             Toast.makeText(this, "先选几条消息", Toast.LENGTH_SHORT).show();
             return;
@@ -1653,7 +1659,7 @@ public class ChatActivity extends Activity implements Store.Listener {
                 .setNegativeButton("取消", null)
                 .setPositiveButton("删除", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
-                        for (Store.Msg m : picked) Db.get(ChatActivity.this).deleteMsg(m.id);
+                        for (Msg m : picked) Db.get(ChatActivity.this).deleteMsg(m.id);
                         exitSelectMode();
                         Toast.makeText(ChatActivity.this, "已删除 " + picked.size() + " 条", Toast.LENGTH_SHORT).show();
                     }
@@ -1661,9 +1667,9 @@ public class ChatActivity extends Activity implements Store.Listener {
     }
 
     /** 转发：选一个已有会话，文本按原样重发，图片/文件/语音带上原 media 信息。 */
-    private void forward(final Store.Msg m) {
-        final List<Store.Conv> targets = new ArrayList<Store.Conv>();
-        for (Store.Conv c : store.convs()) {
+    private void forward(final Msg m) {
+        final List<Conv> targets = new ArrayList<Conv>();
+        for (Conv c : store.convs()) {
             if (c.id != convId) targets.add(c);
         }
         if (targets.size() == 0) {
@@ -1672,12 +1678,12 @@ public class ChatActivity extends Activity implements Store.Listener {
         }
         String[] names = new String[targets.size()];
         for (int i = 0; i < names.length; i++) {
-            Store.Conv c = targets.get(i);
+            Conv c = targets.get(i);
             names[i] = (c.group ? "👥 " : "") + c.name;
         }
         Ui.dialog(this).setTitle("转发到").setItems(names, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface d, int which) {
-                Store.Conv t = targets.get(which);
+                Conv t = targets.get(which);
                 String kind = m.kind == null ? "text" : m.kind;
                 if (kind.equals("text")) {
                     String body = m.body == null ? "" : m.body;
@@ -1713,7 +1719,7 @@ public class ChatActivity extends Activity implements Store.Listener {
     }
 
     /** 转账卡片：橙黄色块 + 金额/备注 + 状态，对方待收款时点一下收款。 */
-    private View buildTransferCard(final Store.Msg m) {
+    private View buildTransferCard(final Msg m) {
         String body = m.body == null ? "转账" : m.body;
         boolean pending = body.contains("待收款");
         String amt = moneyOf(body) + " 积分";
@@ -1753,7 +1759,7 @@ public class ChatActivity extends Activity implements Store.Listener {
     }
 
     /** 红包卡片：红金配色，左「开」圆钮 + 金额/个数/状态，未抢完时点卡片抢。 */
-    private View buildRedPacketCard(final Store.Msg m) {
+    private View buildRedPacketCard(final Msg m) {
         String body = m.body == null ? "红包" : m.body;
         boolean done = body.contains("已抢完");
         String amt = moneyOf(body) + " 积分", cnt = "", note = "";
@@ -1810,7 +1816,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         return card;
     }
 
-    private View buildContent(Store.Msg m) {
+    private View buildContent(Msg m) {
         String kind = m.kind == null ? "text" : m.kind;
         if (kind.equals("redpacket")) {
             return buildRedPacketCard(m);
@@ -1944,7 +1950,7 @@ public class ChatActivity extends Activity implements Store.Listener {
         v.setLayoutParams(Ui.lp(w, v.getMeasuredHeight()));
     }
 
-    private void download(Store.Msg m) {
+    private void download(Msg m) {
         String url = Api.absUrl(m.mediaUrl);
         if (url.length() == 0) return;
         try {
@@ -1962,9 +1968,9 @@ public class ChatActivity extends Activity implements Store.Listener {
 
     @Override public void onConvsChanged() { }
 
-    @Override public void onNewMessages(List<Store.Msg> msgs) {
+    @Override public void onNewMessages(List<Msg> msgs) {
         boolean touched = false;
-        for (Store.Msg m : msgs) {
+        for (Msg m : msgs) {
             if (m.conv != convId) continue;
             if (m.id < 0) {
                 // 本地乐观消息：进内存队列，状态由 1 发送中 → 2 发送失败原地更新
@@ -1972,7 +1978,7 @@ public class ChatActivity extends Activity implements Store.Listener {
             } else {
                 // 服务器回执/新消息：移除同内容的乐观气泡，再按库重绘
                 for (int i = optimistic.size() - 1; i >= 0; i--) {
-                    Store.Msg p = optimistic.get(i);
+                    Msg p = optimistic.get(i);
                     if (p.mine && p.preview().equals(m.preview())) {
                         Db.get(this).deletePending(p.id);
                         optimistic.remove(i);
@@ -1988,8 +1994,8 @@ public class ChatActivity extends Activity implements Store.Listener {
         }
     }
 
-    private boolean containsOptimistic(Store.Msg m) {
-        for (Store.Msg p : optimistic) if (p == m) return true;
+    private boolean containsOptimistic(Msg m) {
+        for (Msg p : optimistic) if (p == m) return true;
         return false;
     }
 

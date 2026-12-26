@@ -1,5 +1,8 @@
 package com.qqstyle.im;
 
+import com.qqstyle.im.model.Msg;
+import com.qqstyle.im.model.Conv;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
@@ -96,14 +99,14 @@ public class SearchActivity extends Activity {
             results.addView(Ui.text(this, "输入关键词开始搜索", 13, Ui.TEXT_HINT));
             return;
         }
-        final List<Store.Conv> hit = new ArrayList<Store.Conv>();
-        for (Store.Conv c : Store.get(this).convs()) {
+        final List<Conv> hit = new ArrayList<Conv>();
+        for (Conv c : Store.get(this).convs()) {
             String n = c.name == null ? "" : c.name;
             if (n.toLowerCase().contains(kw.toLowerCase())) hit.add(c);
         }
         if (hit.size() > 0) {
             results.addView(Widgets.searchSection(this, "会话与联系人"));
-            for (final Store.Conv c : hit) results.addView(Widgets.searchRow(this, c.name,
+            for (final Conv c : hit) results.addView(Widgets.searchRow(this, c.name,
                     (c.group ? "群聊" : "联系人") + " · " + (c.preview() == null ? "" : c.preview()),
                     new View.OnClickListener() {
                         @Override public void onClick(View v) { openConv(c); }
@@ -112,15 +115,15 @@ public class SearchActivity extends Activity {
 
         new Thread(new Runnable() {
             @Override public void run() {
-                final List<Store.Msg> msgs = Db.get(SearchActivity.this).searchAllMsgs(kw);
+                final List<Msg> msgs = Db.get(SearchActivity.this).searchAllMsgs(kw);
                 ui.post(new Runnable() {
                     @Override public void run() {
                         if (kw.equals(q.getText().toString().trim()) && msgs.size() > 0) {
                             results.addView(Widgets.searchSection(SearchActivity.this,
                                     "聊天记录（" + msgs.size() + "）"));
                             SimpleDateFormat f = new SimpleDateFormat("MM-dd HH:mm");
-                            for (final Store.Msg m : msgs) {
-                                Store.Conv c = Store.get(SearchActivity.this).byId(m.conv);
+                            for (final Msg m : msgs) {
+                                Conv c = Store.get(SearchActivity.this).byId(m.conv);
                                 String who = c == null ? "会话" : c.name;
                                 String body = m.preview() == null ? "" : m.preview();
                                 if (body.length() > 60) body = body.substring(0, 60) + "…";
@@ -128,7 +131,7 @@ public class SearchActivity extends Activity {
                                         body, who + " · " + f.format(new Date(m.at)),
                                         new View.OnClickListener() {
                                             @Override public void onClick(View v) {
-                                                Store.Conv cc = Store.get(SearchActivity.this).byId(m.conv);
+                                                Conv cc = Store.get(SearchActivity.this).byId(m.conv);
                                                 if (cc != null) openConv(cc);
                                             }
                                         }));
@@ -144,7 +147,7 @@ public class SearchActivity extends Activity {
         }, "yunye-search").start();
     }
 
-    private void openConv(Store.Conv c) {
+    private void openConv(Conv c) {
         Intent i = new Intent(this, ChatActivity.class);
         i.putExtra("convId", c.id);
         i.putExtra("name", c.name);

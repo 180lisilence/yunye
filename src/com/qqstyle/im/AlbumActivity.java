@@ -1,5 +1,7 @@
 package com.qqstyle.im;
 
+import com.qqstyle.im.model.Msg;
+
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -58,7 +60,7 @@ public class AlbumActivity extends Activity {
     }
 
     private void load() {
-        final List<Store.Msg> items = Store.get(this).media("image");
+        final List<Msg> items = Store.get(this).media("image");
         if (items.isEmpty()) {
             tip.setText("还没有图片。在聊天里发一张图片试试");
             grid.removeAllViews();
@@ -68,7 +70,7 @@ public class AlbumActivity extends Activity {
         grid.removeAllViews();
         LinearLayout row = null;
         int n = 0;
-        for (final Store.Msg m : items) {
+        for (final Msg m : items) {
             if (n % 3 == 0) {
                 row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);

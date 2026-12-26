@@ -1,5 +1,8 @@
 package com.qqstyle.im.data;
 
+import com.qqstyle.im.model.Msg;
+import com.qqstyle.im.model.Conv;
+
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
@@ -79,7 +82,7 @@ public final class Db extends SQLiteOpenHelper {
 
     // ---------------- 待发/失败消息（pending） ----------------
 
-    public void savePending(Store.Msg m) {
+    public void savePending(Msg m) {
         ContentValues v = new ContentValues();
         v.put("id", m.id);
         v.put("conv", m.conv);
@@ -113,14 +116,14 @@ public final class Db extends SQLiteOpenHelper {
         getWritableDatabase().delete("pending", "id=?", new String[]{String.valueOf(id)});
     }
 
-    public List<Store.Msg> loadPending(long conv) {
-        List<Store.Msg> out = new ArrayList<Store.Msg>();
+    public List<Msg> loadPending(long conv) {
+        List<Msg> out = new ArrayList<Msg>();
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT id,conv,sender,sender_name,mine,body,at,kind,media_url,media_name,media_size,media_dur,status,retry"
                         + " FROM pending WHERE conv=? ORDER BY at", new String[]{String.valueOf(conv)});
         try {
             while (c.moveToNext()) {
-                Store.Msg m = new Store.Msg();
+                Msg m = new Msg();
                 m.id = c.getLong(0);
                 m.conv = c.getLong(1);
                 m.sender = c.getInt(2);
@@ -142,14 +145,14 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     /** 全部会话的待发/失败消息（启动后自动重发用）。 */
-    public List<Store.Msg> loadAllPending() {
-        List<Store.Msg> out = new ArrayList<Store.Msg>();
+    public List<Msg> loadAllPending() {
+        List<Msg> out = new ArrayList<Msg>();
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT id,conv,sender,sender_name,mine,body,at,kind,media_url,media_name,media_size,media_dur,status,retry"
                         + " FROM pending ORDER BY at", null);
         try {
             while (c.moveToNext()) {
-                Store.Msg m = new Store.Msg();
+                Msg m = new Msg();
                 m.id = c.getLong(0);
                 m.conv = c.getLong(1);
                 m.sender = c.getInt(2);
@@ -201,7 +204,7 @@ public final class Db extends SQLiteOpenHelper {
 
     /* ---------------- 会话 ---------------- */
 
-    public void upsertConv(Store.Conv c) {
+    public void upsertConv(Conv c) {
         ContentValues v = new ContentValues();
         v.put("id", c.id);
         v.put("name", c.name);
@@ -220,14 +223,14 @@ public final class Db extends SQLiteOpenHelper {
         getWritableDatabase().insertWithOnConflict("convs", null, v, SQLiteDatabase.CONFLICT_REPLACE);
     }
 
-    public List<Store.Conv> loadConvs() {
-        List<Store.Conv> l = new ArrayList<Store.Conv>();
+    public List<Conv> loadConvs() {
+        List<Conv> l = new ArrayList<Conv>();
         Cursor c = getReadableDatabase().rawQuery(
                 "SELECT id,name,color,is_group,unread,last_id,read_id,last_body,last_from,last_at,last_mine,members,"
                         + "pinned,muted FROM convs ORDER BY pinned DESC, last_id DESC", null);
         try {
             while (c.moveToNext()) {
-                Store.Conv x = new Store.Conv();
+                Conv x = new Conv();
                 x.id = c.getLong(0); x.name = c.getString(1); x.color = c.getInt(2); x.group = c.getInt(3) == 1;
                 x.unread = c.getInt(4); x.lastId = c.getLong(5); x.readId = c.getLong(6);
                 x.lastPreview = c.getString(7);
@@ -244,9 +247,9 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     /** 所有会话里的媒体消息（图片/文件/语音）。 */
-    public List<Store.Msg> loadMedia(String kind, int limit) {
+    public List<Msg> loadMedia(String kind, int limit) {
         limit = clampLimit(limit);
-        List<Store.Msg> l = new ArrayList<Store.Msg>();
+        List<Msg> l = new ArrayList<Msg>();
         Cursor c = getReadableDatabase().rawQuery(COLS + " WHERE kind=? AND media_url IS NOT NULL AND LENGTH(media_url)>0"
                 + " ORDER BY at DESC LIMIT " + limit, new String[]{kind});
         try {
@@ -255,7 +258,7 @@ public final class Db extends SQLiteOpenHelper {
         return l;
     }
 
-    public void addFav(Store.Msg m) {
+    public void addFav(Msg m) {
         ContentValues v = new ContentValues();
         v.put("conv", m.conv);
         v.put("sender_name", m.senderName);
@@ -266,12 +269,12 @@ public final class Db extends SQLiteOpenHelper {
         getWritableDatabase().insert("favs", null, v);
     }
 
-    public List<Store.Msg> loadFavs() {
-        List<Store.Msg> l = new ArrayList<Store.Msg>();
+    public List<Msg> loadFavs() {
+        List<Msg> l = new ArrayList<Msg>();
         Cursor c = getReadableDatabase().rawQuery("SELECT sender_name,body,media_url,kind,at,conv FROM favs ORDER BY at DESC", null);
         try {
             while (c.moveToNext()) {
-                Store.Msg m = new Store.Msg();
+                Msg m = new Msg();
                 m.senderName = c.getString(0); m.body = c.getString(1); m.mediaUrl = c.getString(2);
                 m.kind = c.getString(3); m.at = c.getLong(4); m.conv = c.getLong(5); m.mine = false; m.id = 0;
                 l.add(m);
@@ -317,7 +320,7 @@ public final class Db extends SQLiteOpenHelper {
 
     /* ---------------- 消息 ---------------- */
 
-    public void insertMsg(Store.Msg m) {
+    public void insertMsg(Msg m) {
         ContentValues v = new ContentValues();
         v.put("id", m.id);
         v.put("conv", m.conv);
@@ -336,8 +339,8 @@ public final class Db extends SQLiteOpenHelper {
         getWritableDatabase().insertWithOnConflict("msgs", null, v, SQLiteDatabase.CONFLICT_REPLACE);
     }
 
-    private Store.Msg read(Cursor c) {
-        Store.Msg m = new Store.Msg();
+    private Msg read(Cursor c) {
+        Msg m = new Msg();
         m.id = c.getLong(0); m.conv = c.getLong(1); m.sender = c.getInt(2);
         m.senderName = c.getString(3); m.mine = c.getInt(4) == 1;
         m.body = c.getString(5); m.at = c.getLong(6);
@@ -352,9 +355,9 @@ public final class Db extends SQLiteOpenHelper {
             + "media_name,media_size,media_dur,status,edited FROM msgs";
 
     /** 升序返回最近 limit 条。 */
-    public List<Store.Msg> loadMsgs(long conv, int limit) {
+    public List<Msg> loadMsgs(long conv, int limit) {
         limit = clampLimit(limit);
-        List<Store.Msg> l = new ArrayList<Store.Msg>();
+        List<Msg> l = new ArrayList<Msg>();
         Cursor c = getReadableDatabase().rawQuery(COLS + " WHERE conv=? ORDER BY id DESC LIMIT " + limit,
                 new String[]{String.valueOf(conv)});
         try {
@@ -364,9 +367,9 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     /** 拉更早的历史（id 小于 before）。 */
-    public List<Store.Msg> loadBefore(long conv, long before, int limit) {
+    public List<Msg> loadBefore(long conv, long before, int limit) {
         limit = clampLimit(limit);
-        List<Store.Msg> l = new ArrayList<Store.Msg>();
+        List<Msg> l = new ArrayList<Msg>();
         Cursor c = getReadableDatabase().rawQuery(COLS + " WHERE conv=? AND id<? ORDER BY id DESC LIMIT " + limit,
                 new String[]{String.valueOf(conv), String.valueOf(before)});
         try {
@@ -391,8 +394,8 @@ public final class Db extends SQLiteOpenHelper {
         return sb.append('%').toString();
     }
 
-    public List<Store.Msg> searchMsgs(long conv, String kw) {
-        List<Store.Msg> l = new ArrayList<Store.Msg>();
+    public List<Msg> searchMsgs(long conv, String kw) {
+        List<Msg> l = new ArrayList<Msg>();
         Cursor c = getReadableDatabase().rawQuery(
                 COLS + " WHERE conv=? AND kind<>'recalled' AND body LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 60",
                 new String[]{String.valueOf(conv), likeArg(kw)});
@@ -403,8 +406,8 @@ public final class Db extends SQLiteOpenHelper {
     }
 
     /** 跨会话搜索本地已同步的消息（首页全局搜索用）。 */
-    public List<Store.Msg> searchAllMsgs(String kw) {
-        List<Store.Msg> l = new ArrayList<Store.Msg>();
+    public List<Msg> searchAllMsgs(String kw) {
+        List<Msg> l = new ArrayList<Msg>();
         Cursor c = getReadableDatabase().rawQuery(
                 COLS + " WHERE kind<>'recalled' AND body LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 80",
                 new String[]{likeArg(kw)});
